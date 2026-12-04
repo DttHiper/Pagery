@@ -1,6 +1,7 @@
 import React from 'react';
 import {
   ArrowDownToLine,
+  Check,
   CheckCircle2,
   Clock,
   ExternalLink,
@@ -10,13 +11,21 @@ import {
   X,
 } from 'lucide-react';
 import { useI18n } from '../i18n';
-import type { UpdateInfo } from '../lib/platform';
+import type { UpdateInfo, UpdateInstallStage, UpdateProgress } from '../lib/platform';
 
-export type UpdateInstallStage = 'downloading' | 'installing' | 'restarting';
+export type { UpdateInstallStage, UpdateProgress };
+
+function formatBytes(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  const kb = bytes / 1024;
+  if (kb < 1024) return `${kb.toFixed(0)} KB`;
+  const mb = kb / 1024;
+  return `${mb.toFixed(1)} MB`;
+}
 
 interface UpdateModalProps {
   updateInfo: UpdateInfo | null;
-  installStage: UpdateInstallStage | null;
+  installProgress: UpdateProgress | null;
   installError: string | null;
   onUpdateNow: () => void;
   onOpenReleasePage: () => void;
@@ -26,7 +35,7 @@ interface UpdateModalProps {
 
 export const UpdateModal: React.FC<UpdateModalProps> = ({
   updateInfo,
-  installStage,
+  installProgress,
   installError,
   onUpdateNow,
   onOpenReleasePage,
@@ -78,7 +87,21 @@ export const UpdateModal: React.FC<UpdateModalProps> = ({
     );
   }
 
-  const isBusy = installStage !== null;
+  const isBusy = installProgress !== null;
+  const stage = installProgress?.stage ?? null;
+  const overallPercent = Math.max(0, Math.min(100, installProgress?.percent ?? 0));
+  const downloadDone = stage === 'installing' || stage === 'restarting';
+  const installDone = stage === 'restarting';
+  const downloadPct = downloadDone
+    ? 100
+    : stage === 'downloading'
+      ? Math.max(0, Math.min(100, installProgress?.stagePercent ?? 0))
+      : 0;
+  const installPct = installDone
+    ? 100
+    : stage === 'installing'
+      ? Math.max(0, Math.min(100, installProgress?.stagePercent ?? 0))
+      : 0;
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-xs">
@@ -137,6 +160,83 @@ export const UpdateModal: React.FC<UpdateModalProps> = ({
             </div>
           )}
 
+          {installProgress && (
+            <div className="space-y-2.5 rounded-xl border border-indigo-500/25 bg-indigo-500/5 p-3.5 dark:border-indigo-400/20 dark:bg-indigo-500/10">
+              <div className="flex items-center justify-between gap-2 text-xs">
+                <div className="flex items-center gap-1.5 font-medium text-zinc-800 dark:text-zinc-100">
+                  <Loader2 className="h-3.5 w-3.5 animate-spin text-indigo-600 dark:text-indigo-400" />
+                  <span>{t(`updateModal.${installProgress.stage}`)}</span>
+                </div>
+                <span className="font-mono text-xs font-semibold tabular-nums text-indigo-600 dark:text-indigo-400">
+                  {overallPercent}%
+                </span>
+              </div>
+
+              <div
+                className="h-2 w-full overflow-hidden rounded-full bg-zinc-200 dark:bg-zinc-800"
+                role="progressbar"
+                aria-valuenow={overallPercent}
+                aria-valuemin={0}
+                aria-valuemax={100}
+              >
+                <div
+                  className="h-full rounded-full bg-indigo-600 transition-all duration-200 ease-out dark:bg-indigo-500"
+                  style={{ width: `${overallPercent}%` }}
+                />
+              </div>
+
+              <div className="flex items-center justify-between gap-2 text-[11px] text-zinc-600 dark:text-zinc-400">
+                <div className="flex items-center gap-3">
+                  <span
+                    className={`inline-flex items-center gap-1 ${
+                      stage === 'downloading'
+                        ? 'font-semibold text-indigo-600 dark:text-indigo-400'
+                        : downloadDone
+                          ? 'text-emerald-600 dark:text-emerald-400'
+                          : ''
+                    }`}
+                  >
+                    {downloadDone && <Check className="h-3 w-3" />}
+                    <span>
+                      {t('updateModal.stepDownload')} ({downloadPct}%)
+                    </span>
+                  </span>
+                  <span
+                    className={`inline-flex items-center gap-1 ${
+                      stage === 'installing'
+                        ? 'font-semibold text-indigo-600 dark:text-indigo-400'
+                        : installDone
+                          ? 'text-emerald-600 dark:text-emerald-400'
+                          : ''
+                    }`}
+                  >
+                    {installDone && <Check className="h-3 w-3" />}
+                    <span>
+                      {t('updateModal.stepInstall')} ({installPct}%)
+                    </span>
+                  </span>
+                  <span
+                    className={`inline-flex items-center gap-1 ${
+                      stage === 'restarting'
+                        ? 'font-semibold text-indigo-600 dark:text-indigo-400'
+                        : ''
+                    }`}
+                  >
+                    <span>{t('updateModal.stepRestart')}</span>
+                  </span>
+                </div>
+
+                {installProgress.downloadedBytes > 0 && (
+                  <span className="font-mono tabular-nums text-[10px] text-zinc-500 dark:text-zinc-400">
+                    {installProgress.totalBytes && installProgress.totalBytes > 0
+                      ? `${formatBytes(installProgress.downloadedBytes)} / ${formatBytes(installProgress.totalBytes)}`
+                      : formatBytes(installProgress.downloadedBytes)}
+                  </span>
+                )}
+              </div>
+            </div>
+          )}
+
           {installError && (
             <div className="rounded-xl border border-rose-500/30 bg-rose-500/10 p-3 text-xs text-rose-600 dark:text-rose-400">
               <p>{installError}</p>
@@ -158,10 +258,12 @@ export const UpdateModal: React.FC<UpdateModalProps> = ({
               onClick={onUpdateNow}
               className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg bg-indigo-600 px-3.5 py-2 text-xs font-semibold text-white transition hover:bg-indigo-500 disabled:opacity-70"
             >
-              {isBusy ? (
+              {isBusy && stage ? (
                 <>
                   <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                  <span>{t(`updateModal.${installStage}`)}</span>
+                  <span>
+                    {t(`updateModal.${stage}`)} ({overallPercent}%)
+                  </span>
                 </>
               ) : (
                 <>

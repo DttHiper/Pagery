@@ -1,7 +1,20 @@
 use serde::{Deserialize, Serialize};
+#[cfg(any(target_os = "macos", target_os = "windows", test))]
+use std::path::Path;
 #[cfg(any(target_os = "macos", test))]
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::process::Command;
+#[cfg(any(target_os = "macos", target_os = "windows"))]
+use std::io::Read;
+#[cfg(any(target_os = "macos", target_os = "windows"))]
+use std::process::Stdio;
+#[cfg(any(target_os = "macos", target_os = "windows"))]
+use std::sync::{
+    atomic::{AtomicU8, Ordering},
+    Arc,
+};
+#[cfg(any(target_os = "macos", target_os = "windows"))]
+use std::time::Duration;
 use tauri::Emitter;
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -14,12 +27,25 @@ pub struct UpdateInfo {
     pub has_update: bool,
     pub download_url: Option<String>,
     pub asset_name: Option<String>,
+    pub asset_size: Option<u64>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct UpdateProgressPayload {
+    pub stage: String,
+    pub percent: u8,
+    pub stage_percent: u8,
+    pub downloaded_bytes: u64,
+    pub total_bytes: Option<u64>,
 }
 
 #[derive(Debug, Clone, Deserialize, PartialEq, Eq)]
 pub struct GitHubAsset {
     pub name: String,
     pub browser_download_url: String,
+    #[serde(default)]
+    pub size: Option<u64>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -128,7 +154,166 @@ pub fn parse_release_payload(json_str: &str, current_version: &str) -> Result<Up
         has_update,
         download_url: asset.map(|a| a.browser_download_url.clone()),
         asset_name: asset.map(|a| a.name.clone()),
+        asset_size: asset.and_then(|a| a.size),
     })
+}
+
+/// Maps a stage ("downloading", "installing", "restarting") and its 0..=100
+/// stage-local percentage to an overall 0..=100 update percentage.
+pub fn compute_overall_percent(stage: &str, stage_percent: u8) -> u8 {
+    let clamped = stage_percent.min(100) as u32;
+    match stage {
+        "downloading" => ((clamped * 70) / 100) as u8,
+        "installing" => (70 + (clamped * 25) / 100) as u8,
+        "restarting" => 100,
+        _ => 0,
+    }
+}
+
+/// Computes a clamped 0..=100 percentage from `current / total`.
+pub fn compute_ratio_percent(current: u64, total: u64) -> u8 {
+    if total == 0 {
+        return 0;
+    }
+    let ratio = (current.min(total) as f64 / total as f64) * 100.0;
+    ratio.round().clamp(0.0, 100.0) as u8
+}
+
+/// Extracts the latest percentage (e.g. `45.2%`) from `curl -#` stderr output.
+pub fn parse_curl_percent(chunk: &str) -> Option<u8> {
+    let mut last: Option<u8> = None;
+    for token in chunk.split(|c: char| c.is_whitespace() || c == '\r' || c == '#') {
+        if let Some(num_str) = token.strip_suffix('%') {
+            if let Ok(val) = num_str.parse::<f64>() {
+                if val.is_finite() {
+                    last = Some(val.round().clamp(0.0, 100.0) as u8);
+                }
+            }
+        }
+    }
+    last
+}
+
+#[cfg(any(target_os = "macos", target_os = "windows", test))]
+fn dir_size_bytes(path: &Path) -> u64 {
+    let mut total = 0u64;
+    let Ok(entries) = std::fs::read_dir(path) else {
+        return 0;
+    };
+    for entry in entries.flatten() {
+        let Ok(meta) = entry.metadata() else {
+            continue;
+        };
+        if meta.is_file() {
+            total = total.saturating_add(meta.len());
+        } else if meta.is_dir() {
+            total = total.saturating_add(dir_size_bytes(&entry.path()));
+        }
+    }
+    total
+}
+
+#[cfg(any(target_os = "macos", target_os = "windows"))]
+fn emit_progress(
+    app: &tauri::AppHandle,
+    stage: &str,
+    stage_percent: u8,
+    downloaded_bytes: u64,
+    total_bytes: Option<u64>,
+) {
+    let stage_clamped = stage_percent.min(100);
+    let payload = UpdateProgressPayload {
+        stage: stage.to_string(),
+        percent: compute_overall_percent(stage, stage_clamped),
+        stage_percent: stage_clamped,
+        downloaded_bytes,
+        total_bytes,
+    };
+    let _ = app.emit("update-progress", payload);
+}
+
+#[cfg(any(target_os = "macos", target_os = "windows"))]
+fn download_with_progress(
+    app: &tauri::AppHandle,
+    download_url: &str,
+    dest_path: &Path,
+    expected_size: Option<u64>,
+) -> Result<u64, String> {
+    emit_progress(app, "downloading", 0, 0, expected_size);
+
+    let mut child = Command::new("curl")
+        .args([
+            "-fL",
+            "-#",
+            "-m",
+            "300",
+            "-o",
+            dest_path.to_str().unwrap_or(""),
+            download_url,
+        ])
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(|e| format!("Failed to download update: {e}"))?;
+
+    let curl_pct = Arc::new(AtomicU8::new(0));
+    let stderr_handle = child.stderr.take().map(|mut stderr| {
+        let pct_ref = Arc::clone(&curl_pct);
+        std::thread::spawn(move || {
+            let mut buf = [0u8; 512];
+            while let Ok(n) = stderr.read(&mut buf) {
+                if n == 0 {
+                    break;
+                }
+                let text = String::from_utf8_lossy(&buf[..n]);
+                if let Some(p) = parse_curl_percent(&text) {
+                    pct_ref.store(p, Ordering::Relaxed);
+                }
+            }
+        })
+    });
+
+    let mut last_stage_pct: u8 = 0;
+    let mut last_bytes: u64 = 0;
+
+    let status = loop {
+        match child.try_wait() {
+            Ok(Some(status)) => break status,
+            Ok(None) => {
+                let downloaded = std::fs::metadata(dest_path).map(|m| m.len()).unwrap_or(0);
+                let stage_pct = match expected_size {
+                    Some(total) if total > 0 => compute_ratio_percent(downloaded, total),
+                    _ => curl_pct.load(Ordering::Relaxed),
+                };
+                if stage_pct != last_stage_pct || downloaded != last_bytes {
+                    last_stage_pct = stage_pct;
+                    last_bytes = downloaded;
+                    emit_progress(app, "downloading", stage_pct, downloaded, expected_size);
+                }
+                std::thread::sleep(Duration::from_millis(100));
+            }
+            Err(e) => {
+                let _ = child.kill();
+                let _ = std::fs::remove_file(dest_path);
+                return Err(format!("Failed while downloading update: {e}"));
+            }
+        }
+    };
+
+    if let Some(handle) = stderr_handle {
+        let _ = handle.join();
+    }
+
+    if !status.success() {
+        let _ = std::fs::remove_file(dest_path);
+        return Err("Failed to download update package".to_string());
+    }
+
+    let final_size = std::fs::metadata(dest_path)
+        .map(|m| m.len())
+        .unwrap_or_else(|_| expected_size.unwrap_or(0));
+    emit_progress(app, "downloading", 100, final_size, Some(final_size));
+    Ok(final_size)
 }
 
 /// Checks GitHub Releases for a newer version of Pagery.
@@ -170,6 +355,7 @@ pub fn check_for_updates(app: tauri::AppHandle) -> Result<UpdateInfo, String> {
             has_update: false,
             download_url: None,
             asset_name: None,
+            asset_size: None,
         });
     }
 
@@ -185,18 +371,23 @@ pub fn check_for_updates(app: tauri::AppHandle) -> Result<UpdateInfo, String> {
 pub async fn download_and_install_update(
     app: tauri::AppHandle,
     download_url: String,
+    expected_size: Option<u64>,
 ) -> Result<(), String> {
     validate_download_url(&download_url)?;
     let app_handle = app.clone();
 
     tauri::async_runtime::spawn_blocking(move || {
-        install_update_blocking(&app_handle, &download_url)
+        install_update_blocking(&app_handle, &download_url, expected_size)
     })
     .await
     .map_err(|e| format!("Update task failed: {e}"))?
 }
 
-fn install_update_blocking(app: &tauri::AppHandle, download_url: &str) -> Result<(), String> {
+fn install_update_blocking(
+    app: &tauri::AppHandle,
+    download_url: &str,
+    expected_size: Option<u64>,
+) -> Result<(), String> {
     #[cfg(target_os = "macos")]
     {
         let exe = std::env::current_exe().map_err(|e| format!("Cannot locate executable: {e}"))?;
@@ -208,29 +399,14 @@ fn install_update_blocking(app: &tauri::AppHandle, download_url: &str) -> Result
             .parent()
             .ok_or_else(|| "Invalid Pagery.app parent path".to_string())?;
 
-        let _ = app.emit("update-progress", "downloading");
         let pid = std::process::id();
         let dmg_path = std::env::temp_dir().join(format!("pagery_update_{pid}.dmg"));
         let mount_dir = std::env::temp_dir().join(format!("pagery_mount_{pid}"));
 
-        let dl_status = Command::new("curl")
-            .args([
-                "-fsSL",
-                "-m",
-                "300",
-                "-L",
-                "-o",
-                dmg_path.to_str().unwrap_or(""),
-                download_url,
-            ])
-            .status()
-            .map_err(|e| format!("Failed to download update: {e}"))?;
-        if !dl_status.success() {
-            let _ = std::fs::remove_file(&dmg_path);
-            return Err("Failed to download update package".to_string());
-        }
+        let downloaded_size = download_with_progress(app, download_url, &dmg_path, expected_size)?;
+        let total_opt = Some(downloaded_size);
 
-        let _ = app.emit("update-progress", "installing");
+        emit_progress(app, "installing", 5, downloaded_size, total_opt);
         let _ = std::fs::create_dir_all(&mount_dir);
         let attach_status = Command::new("hdiutil")
             .args([
@@ -249,16 +425,46 @@ fn install_update_blocking(app: &tauri::AppHandle, download_url: &str) -> Result
             return Err("Failed to mount downloaded DMG".to_string());
         }
 
+        emit_progress(app, "installing", 15, downloaded_size, total_opt);
         let source_app = mount_dir.join("Pagery.app");
         let staged_app = parent_dir.join(format!(".Pagery-update-{pid}.app"));
         let _ = std::fs::remove_dir_all(&staged_app);
+        let source_bytes = dir_size_bytes(&source_app);
 
-        let ditto_status = Command::new("ditto")
+        let mut ditto_child = Command::new("ditto")
             .arg(&source_app)
             .arg(&staged_app)
-            .status()
+            .spawn()
             .map_err(|e| format!("Failed to copy new app bundle: {e}"))?;
 
+        let mut last_install_pct: u8 = 15;
+        let ditto_status = loop {
+            match ditto_child.try_wait() {
+                Ok(Some(status)) => break status,
+                Ok(None) => {
+                    let copied = dir_size_bytes(&staged_app);
+                    let copy_ratio = compute_ratio_percent(copied, source_bytes);
+                    let stage_pct = 15u8.saturating_add(((copy_ratio as u32 * 75) / 100) as u8);
+                    if stage_pct != last_install_pct {
+                        last_install_pct = stage_pct;
+                        emit_progress(app, "installing", stage_pct, downloaded_size, total_opt);
+                    }
+                    std::thread::sleep(Duration::from_millis(120));
+                }
+                Err(e) => {
+                    let _ = ditto_child.kill();
+                    let _ = Command::new("hdiutil")
+                        .args(["detach", mount_dir.to_str().unwrap_or(""), "-force"])
+                        .status();
+                    let _ = std::fs::remove_file(&dmg_path);
+                    let _ = std::fs::remove_dir_all(&mount_dir);
+                    let _ = std::fs::remove_dir_all(&staged_app);
+                    return Err(format!("Failed while copying new app bundle: {e}"));
+                }
+            }
+        };
+
+        emit_progress(app, "installing", 92, downloaded_size, total_opt);
         let _ = Command::new("hdiutil")
             .args(["detach", mount_dir.to_str().unwrap_or(""), "-force"])
             .status();
@@ -270,7 +476,8 @@ fn install_update_blocking(app: &tauri::AppHandle, download_url: &str) -> Result
             return Err("Failed to stage new Pagery.app bundle".to_string());
         }
 
-        let _ = app.emit("update-progress", "restarting");
+        emit_progress(app, "installing", 100, downloaded_size, total_opt);
+        emit_progress(app, "restarting", 100, downloaded_size, total_opt);
         let swap_script = r#"
 pid="$1"
 staged="$2"
@@ -297,6 +504,7 @@ fi
             .spawn()
             .map_err(|e| format!("Failed to launch updater helper: {e}"))?;
 
+        std::thread::sleep(Duration::from_millis(250));
         app.exit(0);
         Ok(())
     }
@@ -308,39 +516,50 @@ fi
             .parent()
             .ok_or_else(|| "Invalid installation directory".to_string())?;
 
-        let _ = app.emit("update-progress", "downloading");
         let pid = std::process::id();
         let zip_path = std::env::temp_dir().join(format!("pagery_update_{pid}.zip"));
         let extract_dir = std::env::temp_dir().join(format!("pagery_extract_{pid}"));
 
-        let dl_status = Command::new("curl")
-            .args([
-                "-fsSL",
-                "-m",
-                "300",
-                "-L",
-                "-o",
-                zip_path.to_str().unwrap_or(""),
-                download_url,
-            ])
-            .status()
-            .map_err(|e| format!("Failed to download update: {e}"))?;
-        if !dl_status.success() {
-            let _ = std::fs::remove_file(&zip_path);
-            return Err("Failed to download update package".to_string());
-        }
+        let downloaded_size = download_with_progress(app, download_url, &zip_path, expected_size)?;
+        let total_opt = Some(downloaded_size);
 
-        let _ = app.emit("update-progress", "installing");
+        emit_progress(app, "installing", 10, downloaded_size, total_opt);
         let _ = std::fs::remove_dir_all(&extract_dir);
         let ps_cmd = format!(
             "Expand-Archive -LiteralPath '{}' -DestinationPath '{}' -Force",
             zip_path.display(),
             extract_dir.display()
         );
-        let extract_status = Command::new("powershell")
+        let mut extract_child = Command::new("powershell")
             .args(["-NoProfile", "-Command", &ps_cmd])
-            .status()
+            .spawn()
             .map_err(|e| format!("Failed to extract update: {e}"))?;
+
+        let estimated_unpacked = downloaded_size.max(1).saturating_mul(2);
+        let mut last_install_pct: u8 = 10;
+        let extract_status = loop {
+            match extract_child.try_wait() {
+                Ok(Some(status)) => break status,
+                Ok(None) => {
+                    let extracted = dir_size_bytes(&extract_dir);
+                    let ratio = compute_ratio_percent(extracted, estimated_unpacked);
+                    let stage_pct = 10u8
+                        .saturating_add(((ratio as u32 * 78) / 100) as u8)
+                        .min(88);
+                    if stage_pct > last_install_pct {
+                        last_install_pct = stage_pct;
+                        emit_progress(app, "installing", stage_pct, downloaded_size, total_opt);
+                    }
+                    std::thread::sleep(Duration::from_millis(150));
+                }
+                Err(e) => {
+                    let _ = extract_child.kill();
+                    let _ = std::fs::remove_file(&zip_path);
+                    let _ = std::fs::remove_dir_all(&extract_dir);
+                    return Err(format!("Failed while extracting update: {e}"));
+                }
+            }
+        };
         let _ = std::fs::remove_file(&zip_path);
 
         if !extract_status.success() || !extract_dir.join("Pagery.exe").exists() {
@@ -348,7 +567,7 @@ fi
             return Err("Failed to extract Pagery.exe from update archive".to_string());
         }
 
-        let _ = app.emit("update-progress", "restarting");
+        emit_progress(app, "installing", 95, downloaded_size, total_opt);
         let bat_path = std::env::temp_dir().join(format!("pagery_updater_{pid}.cmd"));
         let bat_content = format!(
             "@echo off\r\n:wait\r\ntasklist /FI \"PID eq {pid}\" 2>NUL | find /I \"{pid}\" >NUL\r\nif not errorlevel 1 (\r\n  timeout /t 1 /nobreak >NUL\r\n  goto wait\r\n)\r\nxcopy /E /Y /I \"{src}\\*\" \"{dst}\\\" >NUL\r\nstart \"\" \"{dst}\\Pagery.exe\"\r\nrmdir /S /Q \"{src}\"\r\ndel \"%~f0\"\r\n",
@@ -359,18 +578,21 @@ fi
         std::fs::write(&bat_path, bat_content)
             .map_err(|e| format!("Failed to write updater script: {e}"))?;
 
+        emit_progress(app, "installing", 100, downloaded_size, total_opt);
+        emit_progress(app, "restarting", 100, downloaded_size, total_opt);
         Command::new("cmd")
             .args(["/C", "start", "", "/MIN", bat_path.to_str().unwrap_or("")])
             .spawn()
             .map_err(|e| format!("Failed to launch updater script: {e}"))?;
 
+        std::thread::sleep(Duration::from_millis(250));
         app.exit(0);
         Ok(())
     }
 
     #[cfg(all(not(target_os = "macos"), not(target_os = "windows")))]
     {
-        let _ = (app, download_url);
+        let _ = (app, download_url, expected_size);
         Err("Auto-install is not supported on this platform".to_string())
     }
 }
@@ -428,11 +650,13 @@ mod tests {
             "assets": [
                 {
                     "name": "Pagery.dmg",
-                    "browser_download_url": "https://github.com/DttHiper/Pagery/releases/download/v1.3.0/Pagery.dmg"
+                    "browser_download_url": "https://github.com/DttHiper/Pagery/releases/download/v1.3.0/Pagery.dmg",
+                    "size": 15728640
                 },
                 {
                     "name": "Pagery-Windows-x64.zip",
-                    "browser_download_url": "https://github.com/DttHiper/Pagery/releases/download/v1.3.0/Pagery-Windows-x64.zip"
+                    "browser_download_url": "https://github.com/DttHiper/Pagery/releases/download/v1.3.0/Pagery-Windows-x64.zip",
+                    "size": 12582912
                 }
             ]
         }"#;
@@ -441,6 +665,7 @@ mod tests {
         assert_eq!(info.current_version, "1.2.0");
         assert_eq!(info.latest_version, "1.3.0");
         assert!(info.download_url.is_some());
+        assert!(info.asset_size.is_some());
     }
 
     #[test]
@@ -449,10 +674,12 @@ mod tests {
             GitHubAsset {
                 name: "Pagery.dmg".into(),
                 browser_download_url: "https://github.com/DttHiper/Pagery/releases/download/v1.3.0/Pagery.dmg".into(),
+                size: Some(15_000_000),
             },
             GitHubAsset {
                 name: "Pagery-Windows-x64.zip".into(),
                 browser_download_url: "https://github.com/DttHiper/Pagery/releases/download/v1.3.0/Pagery-Windows-x64.zip".into(),
+                size: Some(12_000_000),
             },
         ];
         assert_eq!(
@@ -500,5 +727,23 @@ mod tests {
         }"#;
         let info = parse_release_payload(json, "1.3.0").expect("should parse");
         assert!(!info.has_update);
+    }
+
+    #[test]
+    fn progress_helpers_compute_accurate_percentages() {
+        assert_eq!(compute_overall_percent("downloading", 0), 0);
+        assert_eq!(compute_overall_percent("downloading", 50), 35);
+        assert_eq!(compute_overall_percent("downloading", 100), 70);
+        assert_eq!(compute_overall_percent("installing", 0), 70);
+        assert_eq!(compute_overall_percent("installing", 100), 95);
+        assert_eq!(compute_overall_percent("restarting", 0), 100);
+
+        assert_eq!(compute_ratio_percent(0, 0), 0);
+        assert_eq!(compute_ratio_percent(500, 1000), 50);
+        assert_eq!(compute_ratio_percent(1500, 1000), 100);
+
+        assert_eq!(parse_curl_percent("#### 12.4%\r######## 45.6%"), Some(46));
+        assert_eq!(parse_curl_percent("100.0%"), Some(100));
+        assert_eq!(parse_curl_percent("no percent here"), None);
     }
 }

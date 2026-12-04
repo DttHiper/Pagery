@@ -202,6 +202,17 @@ export interface UpdateInfo {
   hasUpdate: boolean;
   downloadUrl?: string | null;
   assetName?: string | null;
+  assetSize?: number | null;
+}
+
+export type UpdateInstallStage = 'downloading' | 'installing' | 'restarting';
+
+export interface UpdateProgress {
+  stage: UpdateInstallStage;
+  percent: number;
+  stagePercent: number;
+  downloadedBytes: number;
+  totalBytes?: number | null;
 }
 
 const SKIPPED_VERSION_KEY = 'pagery.skippedUpdateVersion';
@@ -231,9 +242,15 @@ export async function checkForUpdates(): Promise<UpdateInfo | null> {
   return invoke<UpdateInfo>('check_for_updates');
 }
 
-export async function downloadAndInstallUpdate(downloadUrl: string): Promise<void> {
+export async function downloadAndInstallUpdate(
+  downloadUrl: string,
+  expectedSize?: number | null,
+): Promise<void> {
   if (!isTauriEnv()) return;
-  await invoke('download_and_install_update', { downloadUrl });
+  await invoke('download_and_install_update', {
+    downloadUrl,
+    expectedSize: expectedSize ?? null,
+  });
 }
 
 export async function openReleaseUrl(url: string): Promise<void> {

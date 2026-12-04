@@ -10,7 +10,7 @@ import { SignatureModal } from './components/SignatureModal';
 import { ThumbnailSidebar } from './components/ThumbnailSidebar';
 import { ToastBanner, type ToastMessage } from './components/ToastBanner';
 import { TopToolbar } from './components/TopToolbar';
-import { UpdateModal, type UpdateInstallStage } from './components/UpdateModal';
+import { UpdateModal, type UpdateProgress } from './components/UpdateModal';
 import { WelcomeScreen } from './components/WelcomeScreen';
 import { normalizeRotation } from './lib/pdfCoordinates';
 import {
@@ -103,8 +103,8 @@ const PageryWorkspace: React.FC = () => {
     total: number;
   } | null>(null);
   const [availableUpdate, setAvailableUpdate] = useState<UpdateInfo | null>(null);
-  const [updateInstallStage, setUpdateInstallStage] =
-    useState<UpdateInstallStage | null>(null);
+  const [updateInstallProgress, setUpdateInstallProgress] =
+    useState<UpdateProgress | null>(null);
   const [updateInstallError, setUpdateInstallError] = useState<string | null>(null);
 
   const toastTimerRef = useRef<number | null>(null);
@@ -184,7 +184,7 @@ const PageryWorkspace: React.FC = () => {
     let unlistenMenu: (() => void) | undefined;
     let unlistenProgress: (() => void) | undefined;
     listen('menu-check-updates', () => {
-      setUpdateInstallStage(null);
+      setUpdateInstallProgress(null);
       setUpdateInstallError(null);
       runUpdateCheck(true);
     })
@@ -194,8 +194,10 @@ const PageryWorkspace: React.FC = () => {
       .catch(() => {
         // ignore if event listener unavailable
       });
-    listen<UpdateInstallStage>('update-progress', (event) => {
-      setUpdateInstallStage(event.payload);
+    listen<UpdateProgress>('update-progress', (event) => {
+      if (event.payload && typeof event.payload === 'object') {
+        setUpdateInstallProgress(event.payload);
+      }
     })
       .then((fn) => {
         unlistenProgress = fn;
@@ -894,7 +896,7 @@ const PageryWorkspace: React.FC = () => {
 
       <UpdateModal
         updateInfo={availableUpdate}
-        installStage={updateInstallStage}
+        installProgress={updateInstallProgress}
         installError={updateInstallError}
         onUpdateNow={async () => {
           if (!availableUpdate) return;
@@ -904,12 +906,21 @@ const PageryWorkspace: React.FC = () => {
             return;
           }
           setUpdateInstallError(null);
-          setUpdateInstallStage('downloading');
+          setUpdateInstallProgress({
+            stage: 'downloading',
+            percent: 0,
+            stagePercent: 0,
+            downloadedBytes: 0,
+            totalBytes: availableUpdate.assetSize ?? null,
+          });
           try {
-            await downloadAndInstallUpdate(availableUpdate.downloadUrl);
+            await downloadAndInstallUpdate(
+              availableUpdate.downloadUrl,
+              availableUpdate.assetSize ?? null,
+            );
           } catch (err: unknown) {
             const msg = err instanceof Error ? err.message : String(err);
-            setUpdateInstallStage(null);
+            setUpdateInstallProgress(null);
             setUpdateInstallError(
               t('updateModal.installFailed', { reason: msg }),
             );
@@ -920,12 +931,12 @@ const PageryWorkspace: React.FC = () => {
             openReleaseUrl(availableUpdate.releaseUrl).catch(() => {});
           }
           setAvailableUpdate(null);
-          setUpdateInstallStage(null);
+          setUpdateInstallProgress(null);
           setUpdateInstallError(null);
         }}
         onRemindLater={() => {
           setAvailableUpdate(null);
-          setUpdateInstallStage(null);
+          setUpdateInstallProgress(null);
           setUpdateInstallError(null);
         }}
         onSkipVersion={() => {
@@ -933,7 +944,7 @@ const PageryWorkspace: React.FC = () => {
             setSkippedUpdateVersion(availableUpdate.latestVersion);
           }
           setAvailableUpdate(null);
-          setUpdateInstallStage(null);
+          setUpdateInstallProgress(null);
           setUpdateInstallError(null);
         }}
       />

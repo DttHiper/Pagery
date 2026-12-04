@@ -148,6 +148,9 @@
     "downloading": "Downloading update...",
     "installing": "Installing update...",
     "restarting": "Restarting Pagery...",
+    "stepDownload": "Download",
+    "stepInstall": "Install",
+    "stepRestart": "Restart",
     "installFailed": "Automatic update failed: {reason}",
     "openReleasePage": "Open Release Page"
   },

@@ -148,6 +148,9 @@
     "downloading": "Güncelleme indiriliyor...",
     "installing": "Güncelleme kuruluyor...",
     "restarting": "Pagery yeniden başlatılıyor...",
+    "stepDownload": "İndirme",
+    "stepInstall": "Kurulum",
+    "stepRestart": "Yeniden Başlat",
     "installFailed": "Otomatik güncelleme başarısız: {reason}",
     "openReleasePage": "Sürüm Sayfasını Aç"
   },
