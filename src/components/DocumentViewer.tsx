@@ -77,10 +77,12 @@ export const DocumentViewer: React.FC<DocumentViewerProps> = ({
   const containerRef = useRef<HTMLDivElement | null>(null);
   const pageRefs = useRef<Map<string, HTMLDivElement>>(new Map());
   const zoomRef = useRef(zoom);
+  const zoomModeRef = useRef(zoomMode);
   const onChangeZoomRef = useRef(onChangeZoom);
   const pendingAnchorRef = useRef<PendingAnchor | null>(null);
 
   zoomRef.current = zoom;
+  zoomModeRef.current = zoomMode;
   onChangeZoomRef.current = onChangeZoom;
 
   const registerPageRef = (pageId: string, el: HTMLDivElement | null) => {
@@ -98,23 +100,26 @@ export const DocumentViewer: React.FC<DocumentViewerProps> = ({
     if (!container) return;
 
     const computeFit = () => {
+      if (zoomModeRef.current === 'custom') return;
       const target = pages.find((p) => p.id === activePageId) ?? pages[0];
       const effRot = normalizeRotation(target.originalRotation + target.extraRotation);
       const visual = getVisualPageSize(target.cropBox, effRot);
       const availW = Math.max(200, container.clientWidth - 64);
       const availH = Math.max(200, container.clientHeight - 48);
       const next =
-        zoomMode === 'fitWidth'
+        zoomModeRef.current === 'fitWidth'
           ? availW / visual.width
           : Math.min(availW / visual.width, availH / visual.height);
-      onChangeZoom(Math.max(0.25, Math.min(3.5, next)), zoomMode);
+      const clamped = Math.max(0.25, Math.min(3.5, next));
+      zoomRef.current = clamped;
+      onChangeZoomRef.current(clamped);
     };
 
     computeFit();
     const ro = new ResizeObserver(computeFit);
     ro.observe(container);
     return () => ro.disconnect();
-  }, [zoomMode, pages, activePageId, onChangeZoom]);
+  }, [zoomMode, pages, activePageId]);
 
   // Synchronously adjust scroll position right after zoom commits so the cursor focal point stays locked
   useLayoutEffect(() => {
@@ -144,8 +149,8 @@ export const DocumentViewer: React.FC<DocumentViewerProps> = ({
     let pendingFactor = 1;
     let pointerClientX = 0;
     let pointerClientY = 0;
-    let inNativeGesture = false;
-    let lastGestureAt = 0;
+    let gestureChangeDriven = false;
+    let lastGestureChangeAt = 0;
     let lastGestureScale = 1;
 
     const flushZoom = () => {
@@ -166,6 +171,7 @@ export const DocumentViewer: React.FC<DocumentViewerProps> = ({
         pointerOffsetY: pointerClientY - rect.top,
       };
       zoomRef.current = nextZoom;
+      zoomModeRef.current = 'custom';
       onChangeZoomRef.current(nextZoom, 'custom');
     };
 
@@ -181,11 +187,11 @@ export const DocumentViewer: React.FC<DocumentViewerProps> = ({
     const onWheel = (e: WheelEvent) => {
       if (!(e.ctrlKey || e.metaKey)) return;
       e.preventDefault();
-      // During an active macOS WKWebView native pinch gesture, gesturechange drives 1:1 scale
-      if (inNativeGesture && performance.now() - lastGestureAt < 500) {
+      // Only defer to gesturechange if gesturechange has actually produced scale deltas
+      if (gestureChangeDriven && performance.now() - lastGestureChangeAt < 300) {
         return;
       }
-      inNativeGesture = false;
+      gestureChangeDriven = false;
       const factor = computeWheelZoomFactor(e.deltaY, e.deltaMode, e.ctrlKey);
       scheduleZoom(factor, e.clientX, e.clientY);
     };
@@ -193,8 +199,7 @@ export const DocumentViewer: React.FC<DocumentViewerProps> = ({
     const onGestureStart = (e: Event) => {
       e.preventDefault();
       const ge = e as SafariGestureEvent;
-      inNativeGesture = true;
-      lastGestureAt = performance.now();
+      gestureChangeDriven = false;
       lastGestureScale = Number.isFinite(ge.scale) && ge.scale > 0 ? ge.scale : 1;
     };
 
@@ -202,9 +207,10 @@ export const DocumentViewer: React.FC<DocumentViewerProps> = ({
       e.preventDefault();
       const ge = e as SafariGestureEvent;
       if (!Number.isFinite(ge.scale) || ge.scale <= 0) return;
-      inNativeGesture = true;
-      lastGestureAt = performance.now();
       const rawFactor = ge.scale / lastGestureScale;
+      if (Math.abs(rawFactor - 1) < 1e-4) return;
+      gestureChangeDriven = true;
+      lastGestureChangeAt = performance.now();
       lastGestureScale = ge.scale;
       // Clamp per-event factor to guard against spurious spikes
       const factor = Math.max(0.85, Math.min(1.18, rawFactor));
@@ -216,12 +222,12 @@ export const DocumentViewer: React.FC<DocumentViewerProps> = ({
 
     const onGestureEnd = (e: Event) => {
       e.preventDefault();
-      inNativeGesture = false;
+      gestureChangeDriven = false;
       lastGestureScale = 1;
     };
 
     const onWindowBlur = () => {
-      inNativeGesture = false;
+      gestureChangeDriven = false;
       lastGestureScale = 1;
     };
 

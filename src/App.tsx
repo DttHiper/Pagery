@@ -682,6 +682,11 @@ const PageryWorkspace: React.FC = () => {
     shapeVariant,
   ]);
 
+  const handleChangeZoom = useCallback((next: number, mode?: ZoomMode) => {
+    setZoom(next);
+    if (mode) setZoomMode(mode);
+  }, []);
+
   const hasDocument = docState.present.pages.length > 0;
 
   return (
@@ -784,10 +789,7 @@ const PageryWorkspace: React.FC = () => {
             defaults={toolDefaults}
             activeSignature={activeSignature}
             scrollToPageTrigger={scrollTrigger}
-            onChangeZoom={(next, mode) => {
-              setZoom(next);
-              if (mode) setZoomMode(mode);
-            }}
+            onChangeZoom={handleChangeZoom}
             onActivePageVisible={(pageId) =>
               dispatch({ type: 'SET_ACTIVE_PAGE', pageId })
             }

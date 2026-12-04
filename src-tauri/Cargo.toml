@@ -1,6 +1,6 @@
 [package]
 name = "pagery"
-version = "1.3.3"
+version = "1.3.4"
 description = "Open-source, 100% local, offline desktop PDF editor"
 authors = ["DttHiper"]
 license = "MIT"
