@@ -256,7 +256,10 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
   );
 
   return (
-    <aside className="flex w-60 shrink-0 flex-col border-l border-zinc-200 bg-zinc-50 p-3.5 dark:border-zinc-800 dark:bg-zinc-900">
+    <aside
+      data-properties-panel="true"
+      className="flex w-60 shrink-0 flex-col border-l border-zinc-200 bg-zinc-50 p-3.5 dark:border-zinc-800 dark:bg-zinc-900"
+    >
       <div className="mb-3 flex items-center justify-between border-b border-zinc-200 pb-2 dark:border-zinc-800">
         <span className="text-xs font-semibold uppercase tracking-wider text-zinc-500 dark:text-zinc-400">
           {selectedAnnotation

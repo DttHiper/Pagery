@@ -127,6 +127,39 @@ describe('pdfCoordinates', () => {
     });
   });
 
+  it('rotates originalSpan.visualRect along with TextAnnotation when rotating a page', () => {
+    const ann: TextAnnotation = {
+      id: 'smart-rot',
+      pageId: 'p1',
+      type: 'text',
+      x: 100,
+      y: 50,
+      width: 120,
+      height: 40,
+      text: 'Şığöüç',
+      fontSize: 14,
+      color: '#000000',
+      align: 'left',
+      bold: false,
+      originalSpan: {
+        pdfRect: { x: 100, y: 710, width: 120, height: 40 },
+        visualRect: { x: 100, y: 50, width: 120, height: 40 },
+        rawOrigins: [{ x: 100, y: 715 }],
+        maskColor: '#ffffff',
+        originalText: 'Old',
+      },
+    };
+    const cw = rotateAnnotation(ann, 600, 800, 90) as TextAnnotation;
+    expect(cw.originalSpan?.visualRect).toEqual({
+      x: 710,
+      y: 100,
+      width: 40,
+      height: 120,
+    });
+    // pdfRect remains unchanged in raw PDF space
+    expect(cw.originalSpan?.pdfRect).toEqual({ x: 100, y: 710, width: 120, height: 40 });
+  });
+
   it('maps localTextPointToVisual and uiRotatedTextBaselineToPdf across all 16 pageRotation x textRotation combinations', () => {
     const rotations: Rotation[] = [0, 90, 180, 270];
     const box = { x: 100, y: 120, width: 160, height: 80 };

@@ -207,10 +207,25 @@ export function rotateAnnotation(
         oldVisualHeight,
         delta,
       );
+      const rotatedOriginalSpan = ann.originalSpan
+        ? {
+            ...ann.originalSpan,
+            visualRect: rotateBoxInVisualSpace(
+              ann.originalSpan.visualRect.x,
+              ann.originalSpan.visualRect.y,
+              ann.originalSpan.visualRect.width,
+              ann.originalSpan.visualRect.height,
+              oldVisualWidth,
+              oldVisualHeight,
+              delta,
+            ),
+          }
+        : undefined;
       return {
         ...ann,
         ...box,
         textRotation: normalizeRotation((ann.textRotation ?? 0) + delta),
+        ...(rotatedOriginalSpan ? { originalSpan: rotatedOriginalSpan } : {}),
       };
     }
     case 'highlight':

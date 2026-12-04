@@ -1,4 +1,4 @@
-# Pagery (v1.3.4)
+# Pagery (v1.3.5)
 
 **Pagery**, **Tauri v2 (Rust)**, **React**, **TypeScript**, **Vite** ve **Tailwind CSS** ile geliştirilmiş açık kaynaklı, %100 yerel ve çevrimdışı çalışan masaüstü PDF düzenleyicisidir. Görüntüleme, düzenleme, imzalama, birleştirme ve dışa aktarma dahil tüm işlemler buluta yükleme veya telemetri olmadan tamamen cihazınızda çalışır.
 
@@ -161,11 +161,13 @@ Pagery/
 │   │   │   ├── pdfCoordinates.test.ts
 │   │   │   ├── pdfExportIntegration.test.ts
 │   │   │   ├── pdfViewer.test.ts
+│   │   │   ├── textEditHelpers.test.ts
 │   │   │   └── zoomUtils.test.ts
 │   │   ├── pdfCoordinates.ts
 │   │   ├── pdfExporter.ts
 │   │   ├── pdfViewer.ts
 │   │   ├── platform.ts
+│   │   ├── textEditHelpers.ts
 │   │   └── zoomUtils.ts
 │   ├── store/
 │   │   └── documentReducer.ts

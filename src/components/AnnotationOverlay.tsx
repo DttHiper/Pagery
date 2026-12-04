@@ -6,6 +6,11 @@ import {
   sampleCanvasBackgroundColor,
   sampleCanvasTextColor,
 } from '../lib/pdfViewer';
+import {
+  filterUnownedTextSpans,
+  findExistingSpanAnnotation,
+  resolveDoubleClickTarget,
+} from '../lib/textEditHelpers';
 import type {
   Annotation,
   DrawPoint,
@@ -78,11 +83,19 @@ export const AnnotationOverlay: React.FC<AnnotationOverlayProps> = ({
   const [editingTextId, setEditingTextId] = useState<string | null>(null);
   const textEditRecordedRef = useRef(false);
   const freshDirectEditIdRef = useRef<string | null>(null);
+  const pendingSpanIdRef = useRef<string | null>(null);
   const [hoveredSpanId, setHoveredSpanId] = useState<string | null>(null);
 
   useEffect(() => {
     textEditRecordedRef.current = false;
   }, [editingTextId]);
+
+  useEffect(() => {
+    pendingSpanIdRef.current = null;
+    if (editingTextId && !annotations.some((a) => a.id === editingTextId)) {
+      setEditingTextId(null);
+    }
+  }, [annotations, editingTextId]);
 
   // Drag-to-create state
   const [draftBox, setDraftBox] = useState<{
@@ -101,9 +114,11 @@ export const AnnotationOverlay: React.FC<AnnotationOverlayProps> = ({
     | {
         mode: 'move';
         annId: string;
+        pointerId: number;
         startX: number;
         startY: number;
         origAnn: Annotation;
+        hasMoved: boolean;
         recordedHistory: boolean;
       }
     | {
@@ -237,11 +252,20 @@ export const AnnotationOverlay: React.FC<AnnotationOverlayProps> = ({
 
     if (interactionRef.current) {
       const act = interactionRef.current;
-      const shouldRecord = !act.recordedHistory;
-      if (shouldRecord) act.recordedHistory = true;
       if (act.mode === 'move') {
         const dx = pt.x - act.startX;
         const dy = pt.y - act.startY;
+        if (!act.hasMoved) {
+          if (Math.hypot(dx, dy) < 2) return;
+          act.hasMoved = true;
+          try {
+            containerRef.current?.setPointerCapture(act.pointerId);
+          } catch {
+            // ignore if pointer was already released
+          }
+        }
+        const shouldRecord = !act.recordedHistory;
+        if (shouldRecord) act.recordedHistory = true;
         const orig = act.origAnn;
         if (orig.type === 'line' || orig.type === 'arrow') {
           onUpdateAnnotation(
@@ -279,6 +303,8 @@ export const AnnotationOverlay: React.FC<AnnotationOverlayProps> = ({
           );
         }
       } else if (act.mode === 'resize') {
+        const shouldRecord = !act.recordedHistory;
+        if (shouldRecord) act.recordedHistory = true;
         const dx = pt.x - act.startX;
         const dy = pt.y - act.startY;
         let { x, y, width, height } = act.origBox;
@@ -297,6 +323,8 @@ export const AnnotationOverlay: React.FC<AnnotationOverlayProps> = ({
         }
         onUpdateAnnotation(act.annId, { x, y, width, height }, shouldRecord);
       } else if (act.mode === 'endpoint') {
+        const shouldRecord = !act.recordedHistory;
+        if (shouldRecord) act.recordedHistory = true;
         onUpdateAnnotation(
           act.annId,
           act.end === 'start' ? { x1: pt.x, y1: pt.y } : { x2: pt.x, y2: pt.y },
@@ -467,6 +495,15 @@ export const AnnotationOverlay: React.FC<AnnotationOverlayProps> = ({
   };
 
   const handleSmartSpanClick = (span: TextSpanBox) => {
+    const existing = findExistingSpanAnnotation(annotations, span);
+    if (existing) {
+      onSelectAnnotation(existing.id);
+      setEditingTextId(existing.id);
+      return;
+    }
+    if (pendingSpanIdRef.current === span.id) return;
+    pendingSpanIdRef.current = span.id;
+
     let bg = '#ffffff';
     let ink = '#111827';
     if (pdfCanvasRef.current) {
@@ -541,33 +578,32 @@ export const AnnotationOverlay: React.FC<AnnotationOverlayProps> = ({
   };
 
   const handleSurfaceDoubleClick = (e: React.MouseEvent<HTMLDivElement>) => {
-    if (activeTool !== 'select' || textSpans.length === 0) return;
+    if (activeTool !== 'select') return;
     const pt = toPdfPoint(e.clientX, e.clientY);
-    const hit = textSpans.find(
-      (s) =>
-        pt.x >= s.x - 2 &&
-        pt.x <= s.x + s.width + 2 &&
-        pt.y >= s.y - 2 &&
-        pt.y <= s.y + s.height + 2,
-    );
-    if (hit) {
-      e.stopPropagation();
-      handleSmartSpanClick(hit);
+    const target = resolveDoubleClickTarget(annotations, textSpans, pt);
+    if (!target) return;
+    e.stopPropagation();
+    if (target.kind === 'existing') {
+      onSelectAnnotation(target.annotation.id);
+      setEditingTextId(target.annotation.id);
+    } else {
+      handleSmartSpanClick(target.span);
     }
   };
 
   const startMove = (e: React.PointerEvent, ann: Annotation) => {
     if (activeTool !== 'select' || editingTextId === ann.id) return;
     e.stopPropagation();
-    containerRef.current?.setPointerCapture(e.pointerId);
     onSelectAnnotation(ann.id);
     const pt = toPdfPoint(e.clientX, e.clientY);
     interactionRef.current = {
       mode: 'move',
       annId: ann.id,
+      pointerId: e.pointerId,
       startX: pt.x,
       startY: pt.y,
       origAnn: ann,
+      hasMoved: false,
       recordedHistory: false,
     };
   };
@@ -621,6 +657,7 @@ export const AnnotationOverlay: React.FC<AnnotationOverlayProps> = ({
       onPointerDown={handleSurfacePointerDown}
       onPointerMove={handleSurfacePointerMove}
       onPointerUp={handleSurfacePointerUp}
+      onPointerCancel={handleSurfacePointerUp}
       onDoubleClick={handleSurfaceDoubleClick}
       className={`absolute inset-0 select-none ${
         activeTool === 'select'
@@ -748,9 +785,9 @@ export const AnnotationOverlay: React.FC<AnnotationOverlayProps> = ({
         style={{ width: cssWidth, height: cssHeight }}
       />
 
-      {/* Smart Text Edit Hitboxes */}
+      {/* Smart Text Edit Hitboxes (only for spans not yet owned by a TextAnnotation) */}
       {activeTool === 'smartText' &&
-        textSpans.map((span) => (
+        filterUnownedTextSpans(textSpans, annotations).map((span) => (
           <button
             key={span.id}
             type="button"
@@ -811,21 +848,51 @@ export const AnnotationOverlay: React.FC<AnnotationOverlayProps> = ({
             : `${2 * zoom}px ${3 * zoom}px`;
           const innerLineHeight = isInlineDirect ? 1.12 : 1.25;
           const resolvedFamily = cssFontFamily(ann.fontFamily ?? 'sans');
+          const canInteractWithText =
+            isEditing ||
+            activeTool === 'select' ||
+            activeTool === 'smartText' ||
+            activeTool === 'text';
           return (
             <div
               key={ann.id}
-              onPointerDown={(e) => startMove(e, ann)}
+              onPointerDown={(e) => {
+                if (activeTool === 'smartText' || activeTool === 'text') {
+                  if (!isEditing) {
+                    e.stopPropagation();
+                  }
+                  return;
+                }
+                startMove(e, ann);
+              }}
+              onClick={(e) => {
+                if (
+                  (activeTool === 'smartText' || activeTool === 'text') &&
+                  !isEditing
+                ) {
+                  e.stopPropagation();
+                  onSelectAnnotation(ann.id);
+                  setEditingTextId(ann.id);
+                }
+              }}
               onDoubleClick={(e) => {
+                if (!canInteractWithText) return;
                 e.stopPropagation();
                 onSelectAnnotation(ann.id);
                 setEditingTextId(ann.id);
               }}
               className={`absolute ${
+                canInteractWithText ? 'pointer-events-auto' : 'pointer-events-none'
+              } ${
+                activeTool === 'smartText' && !isEditing ? 'cursor-text' : ''
+              } ${
                 isEditing
                   ? 'ring-1 ring-dashed ring-indigo-500/80'
                   : isSelected
                     ? 'ring-2 ring-indigo-500'
-                    : 'hover:ring-1 hover:ring-indigo-400/50'
+                    : canInteractWithText
+                      ? 'hover:ring-1 hover:ring-indigo-400/50'
+                      : ''
               }`}
               style={{
                 left: ann.x * zoom,
@@ -881,9 +948,15 @@ export const AnnotationOverlay: React.FC<AnnotationOverlayProps> = ({
                       }
                       onUpdateAnnotation(ann.id, patch, shouldRecord);
                     }}
-                    onBlur={() => {
+                    onBlur={(e) => {
+                      const movedToProperties = Boolean(
+                        (e.relatedTarget as HTMLElement | null)?.closest?.(
+                          '[data-properties-panel="true"]',
+                        ),
+                      );
                       setEditingTextId(null);
                       if (
+                        !movedToProperties &&
                         freshDirectEditIdRef.current === ann.id &&
                         ann.originalSpan &&
                         ann.text === ann.originalSpan.originalText &&
@@ -895,7 +968,15 @@ export const AnnotationOverlay: React.FC<AnnotationOverlayProps> = ({
                         freshDirectEditIdRef.current = null;
                       }
                     }}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Escape') {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        e.currentTarget.blur();
+                      }
+                    }}
                     onPointerDown={(e) => e.stopPropagation()}
+                    onClick={(e) => e.stopPropagation()}
                     className="h-full w-full resize-none bg-transparent outline-none overflow-hidden"
                     style={{
                       padding: innerPad,
@@ -953,9 +1034,13 @@ export const AnnotationOverlay: React.FC<AnnotationOverlayProps> = ({
               key={ann.id}
               onPointerDown={(e) => startMove(e, ann)}
               className={`absolute ${
+                activeTool === 'select' ? 'pointer-events-auto' : 'pointer-events-none'
+              } ${
                 isSelected
                   ? 'ring-2 ring-indigo-500'
-                  : 'hover:ring-1 hover:ring-indigo-400/60'
+                  : activeTool === 'select'
+                    ? 'hover:ring-1 hover:ring-indigo-400/60'
+                    : ''
               }`}
               style={{
                 left: ann.x * zoom,
