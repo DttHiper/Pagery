@@ -1,4 +1,4 @@
-# Pagery (v1.0.0)
+# Pagery (v1.1.0)
 
 **Pagery**, **Tauri v2 (Rust)**, **React**, **TypeScript**, **Vite** ve **Tailwind CSS** ile geliştirilmiş açık kaynaklı, %100 yerel ve çevrimdışı çalışan masaüstü PDF düzenleyicisidir. Görüntüleme, düzenleme, imzalama, birleştirme ve dışa aktarma dahil tüm işlemler buluta yükleme veya telemetri olmadan tamamen cihazınızda çalışır.
 
@@ -26,9 +26,10 @@
   - **Tahribatsız düzenleme ve Geri Al / Yinele**: `Ctrl/Cmd+Z` ve `Ctrl/Cmd+Shift+Z` geçmişi; değişiklikler yalnızca Kaydet/Dışa Aktar (`Ctrl/Cmd+S` / `Ctrl/Cmd+Shift+S`) sırasında PDF'e işlenir.
   - **Döndürme ve CropBox uyumlu dışa aktarım**: `0°`, `90°`, `180°` ve `270°` döndürülmüş sayfalar ile sıfırdan farklı CropBox kaymaları için hassas koordinat dönüşümü.
   - **Sıkıştırarak Dışa Aktar**: Büyük taranmış PDF dosyalarını küçültmek için yerel kalite kaydırıcılı JPEG sıkıştırmalı dışa aktarım.
-- **Arayüz ve Dil Desteği**
+- **Arayüz, Dil Desteği ve Güncellemeler**
   - Varsayılan Koyu Tema ve Açık Tema geçişi sunan minimalist stüdyo arayüzü.
   - Üst çubuktan anında **İngilizce (`en`)** ve **Türkçe (`tr`)** dil değişimi.
+  - Açılışta otomatik güncelleme denetimi (**Şimdi Güncelle**, **Sonra Hatırlat**, **Bu Sürümü Atla**) ve yerel uygulama menüsünde **Check for Updates...** seçeneği.
 
 ---
 
@@ -140,6 +141,7 @@ Pagery/
 │   │   ├── ThumbnailSidebar.tsx
 │   │   ├── ToastBanner.tsx
 │   │   ├── TopToolbar.tsx
+│   │   ├── UpdateModal.tsx
 │   │   └── WelcomeScreen.tsx
 │   ├── i18n/
 │   │   ├── en.json
@@ -173,7 +175,8 @@ Pagery/
         └── commands/
             ├── mod.rs
             ├── files.rs
-            └── signatures.rs
+            ├── signatures.rs
+            └── updater.rs
 ```
 
 ---

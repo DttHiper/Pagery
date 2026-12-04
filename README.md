@@ -1,4 +1,4 @@
-# Pagery (v1.0.0)
+# Pagery (v1.1.0)
 
 **Pagery** is an open-source, 100% local, offline desktop PDF editor built with **Tauri v2 (Rust)**, **React**, **TypeScript**, **Vite**, and **Tailwind CSS**. Every PDF operation — viewing, editing, signing, merging, and exporting — executes completely offline on your machine with zero cloud uploads and zero telemetry.
 
@@ -26,9 +26,10 @@
   - **Non-destructive editing & Undo/Redo**: `Ctrl/Cmd+Z` and `Ctrl/Cmd+Shift+Z` across page and annotation edits; changes are baked into the PDF only on Save/Export (`Ctrl/Cmd+S` / `Ctrl/Cmd+Shift+S`).
   - **Rotation & CropBox aware export**: Accurate top-left UI to bottom-left PDF coordinate mapping for `0°`, `90°`, `180°`, and `270°` rotated pages and non-zero CropBox offsets.
   - **Compress Export**: Local rasterize-and-downscale JPEG export with adjustable quality slider to shrink large scanned PDFs.
-- **UI/UX & Localization**
+- **UI/UX, Localization & Updates**
   - Minimalist studio interface with Dark Mode (default) and Light Mode toggle.
   - Instant **English (`en`)** and **Turkish (`tr`)** language switcher.
+  - Built-in update checker on startup (with **Update Now**, **Remind Me Later**, and **Skip This Version**) plus **Check for Updates...** in the native application menu.
 
 ---
 
@@ -140,6 +141,7 @@ Pagery/
 │   │   ├── ThumbnailSidebar.tsx
 │   │   ├── ToastBanner.tsx
 │   │   ├── TopToolbar.tsx
+│   │   ├── UpdateModal.tsx
 │   │   └── WelcomeScreen.tsx
 │   ├── i18n/
 │   │   ├── en.json
@@ -173,7 +175,8 @@ Pagery/
         └── commands/
             ├── mod.rs
             ├── files.rs
-            └── signatures.rs
+            ├── signatures.rs
+            └── updater.rs
 ```
 
 ---

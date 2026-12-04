@@ -117,14 +117,26 @@
     "mergeFailed": "PDF birleştirilemedi: {reason}",
     "extractFailed": "Sayfalar ayrılamadı: {reason}",
     "invalidSignatureImage": "Lütfen geçerli bir PNG resim dosyası seçin.",
-    "lastPageDelete": "Belgedeki son kalan sayfa silinemez."
+    "lastPageDelete": "Belgedeki son kalan sayfa silinemez.",
+    "updateCheckFailed": "Güncellemeler denetlenemedi: {reason}"
   },
   "notifications": {
     "saved": "PDF kaydedildi: {name}",
     "compressedSaved": "Sıkıştırılmış PDF dışa aktarıldı: {name}",
     "extracted": "{count} sayfa {name} dosyasına ayrıldı",
     "merged": "{name} dosyasından {count} sayfa eklendi",
-    "signatureSaved": "İmza yerel olarak kaydedildi"
+    "signatureSaved": "İmza yerel olarak kaydedildi",
+    "upToDate": "En güncel sürümü kullanıyorsunuz (v{version})."
+  },
+  "updateModal": {
+    "title": "Yeni Güncelleme Mevcut",
+    "subtitle": "Pagery'nin yeni bir sürümü indirilmeye hazır.",
+    "currentVersion": "Mevcut Sürüm",
+    "latestVersion": "Yeni Sürüm",
+    "notesTitle": "Sürüm Notları",
+    "updateNow": "Şimdi Güncelle",
+    "remindLater": "Sonra Hatırlat",
+    "skipVersion": "Bu Sürümü Atla"
   },
   "common": {
     "close": "Kapat",

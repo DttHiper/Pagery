@@ -117,14 +117,26 @@
     "mergeFailed": "Failed to merge PDF: {reason}",
     "extractFailed": "Failed to extract pages: {reason}",
     "invalidSignatureImage": "Please choose a valid PNG image file.",
-    "lastPageDelete": "Cannot delete the last remaining page of the document."
+    "lastPageDelete": "Cannot delete the last remaining page of the document.",
+    "updateCheckFailed": "Could not check for updates: {reason}"
   },
   "notifications": {
     "saved": "Saved PDF to {name}",
     "compressedSaved": "Exported compressed PDF to {name}",
     "extracted": "Extracted {count} page(s) to {name}",
     "merged": "Inserted {count} page(s) from {name}",
-    "signatureSaved": "Signature saved locally"
+    "signatureSaved": "Signature saved locally",
+    "upToDate": "You are using the latest version (v{version})."
+  },
+  "updateModal": {
+    "title": "Update Available",
+    "subtitle": "A new version of Pagery is ready to download.",
+    "currentVersion": "Current Version",
+    "latestVersion": "Latest Version",
+    "notesTitle": "Release Notes",
+    "updateNow": "Update Now",
+    "remindLater": "Remind Me Later",
+    "skipVersion": "Skip This Version"
   },
   "common": {
     "close": "Close",

@@ -165,3 +165,46 @@ export async function removeSavedSignature(
   localStorage.setItem(SIG_STORAGE_KEY, JSON.stringify(next));
   return next;
 }
+
+export interface UpdateInfo {
+  currentVersion: string;
+  latestVersion: string;
+  releaseUrl: string;
+  releaseNotes: string;
+  hasUpdate: boolean;
+}
+
+const SKIPPED_VERSION_KEY = 'pagery.skippedUpdateVersion';
+
+export function getSkippedUpdateVersion(): string | null {
+  try {
+    return localStorage.getItem(SKIPPED_VERSION_KEY);
+  } catch {
+    return null;
+  }
+}
+
+export function setSkippedUpdateVersion(version: string | null): void {
+  try {
+    if (version) {
+      localStorage.setItem(SKIPPED_VERSION_KEY, version);
+    } else {
+      localStorage.removeItem(SKIPPED_VERSION_KEY);
+    }
+  } catch {
+    // ignore storage errors
+  }
+}
+
+export async function checkForUpdates(): Promise<UpdateInfo | null> {
+  if (!isTauriEnv()) return null;
+  return invoke<UpdateInfo>('check_for_updates');
+}
+
+export async function openReleaseUrl(url: string): Promise<void> {
+  if (isTauriEnv()) {
+    await invoke('open_release_url', { url });
+    return;
+  }
+  window.open(url, '_blank', 'noopener,noreferrer');
+}

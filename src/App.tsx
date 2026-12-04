@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
 import type { PDFDocumentProxy } from 'pdfjs-dist';
 import { getCurrentWebview } from '@tauri-apps/api/webview';
+import { listen } from '@tauri-apps/api/event';
 import { I18nProvider, useI18n } from './i18n';
 import { CompressModal } from './components/CompressModal';
 import { DocumentViewer } from './components/DocumentViewer';
@@ -9,6 +10,7 @@ import { SignatureModal } from './components/SignatureModal';
 import { ThumbnailSidebar } from './components/ThumbnailSidebar';
 import { ToastBanner, type ToastMessage } from './components/ToastBanner';
 import { TopToolbar } from './components/TopToolbar';
+import { UpdateModal } from './components/UpdateModal';
 import { WelcomeScreen } from './components/WelcomeScreen';
 import { normalizeRotation } from './lib/pdfCoordinates';
 import {
@@ -23,13 +25,18 @@ import {
   loadPdfProxy,
 } from './lib/pdfViewer';
 import {
+  type UpdateInfo,
+  checkForUpdates,
+  getSkippedUpdateVersion,
   isTauriEnv,
   loadSavedSignatures,
   openPdfDialog,
+  openReleaseUrl,
   persistSignature,
   readPdfFromPath,
   removeSavedSignature,
   savePdfDialog,
+  setSkippedUpdateVersion,
 } from './lib/platform';
 import { documentReducer, initialDocumentState } from './store/documentReducer';
 import type {
@@ -92,6 +99,7 @@ const PageryWorkspace: React.FC = () => {
     current: number;
     total: number;
   } | null>(null);
+  const [availableUpdate, setAvailableUpdate] = useState<UpdateInfo | null>(null);
 
   const toastTimerRef = useRef<number | null>(null);
 
@@ -124,6 +132,50 @@ const PageryWorkspace: React.FC = () => {
         // ignore startup read failure
       });
   }, []);
+
+  const runUpdateCheck = useCallback(
+    async (manual: boolean) => {
+      try {
+        const info = await checkForUpdates();
+        if (!info) return;
+        if (info.hasUpdate) {
+          const skipped = getSkippedUpdateVersion();
+          if (!manual && skipped === info.latestVersion) return;
+          setAvailableUpdate(info);
+        } else if (manual) {
+          showToast(
+            'success',
+            t('notifications.upToDate', { version: info.currentVersion }),
+          );
+        }
+      } catch (err: unknown) {
+        if (manual) {
+          const msg = err instanceof Error ? err.message : String(err);
+          showToast('error', t('errors.updateCheckFailed', { reason: msg }));
+        }
+      }
+    },
+    [showToast, t],
+  );
+
+  // Automatic silent update check on startup + native menu "Check for Updates..." listener
+  useEffect(() => {
+    if (!isTauriEnv()) return;
+    runUpdateCheck(false);
+    let unlisten: (() => void) | undefined;
+    listen('menu-check-updates', () => {
+      runUpdateCheck(true);
+    })
+      .then((fn) => {
+        unlisten = fn;
+      })
+      .catch(() => {
+        // ignore if event listener unavailable
+      });
+    return () => {
+      unlisten?.();
+    };
+  }, [runUpdateCheck]);
 
   const loadBytesIntoDocument = useCallback(
     async (
@@ -784,6 +836,23 @@ const PageryWorkspace: React.FC = () => {
         progress={compressProgress}
         onClose={() => setCompressModalOpen(false)}
         onExport={handleCompressExport}
+      />
+
+      <UpdateModal
+        updateInfo={availableUpdate}
+        onUpdateNow={() => {
+          if (availableUpdate) {
+            openReleaseUrl(availableUpdate.releaseUrl).catch(() => {});
+          }
+          setAvailableUpdate(null);
+        }}
+        onRemindLater={() => setAvailableUpdate(null)}
+        onSkipVersion={() => {
+          if (availableUpdate) {
+            setSkippedUpdateVersion(availableUpdate.latestVersion);
+          }
+          setAvailableUpdate(null);
+        }}
       />
 
       <ToastBanner toast={toast} onDismiss={() => setToast(null)} />
