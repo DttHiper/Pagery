@@ -1,5 +1,14 @@
 # Pagery (v1.3.6)
 
+[![Release](https://img.shields.io/github/v/release/DttHiper/Pagery?color=6366f1&label=Release)](https://github.com/DttHiper/Pagery/releases/latest)
+[![Downloads](https://img.shields.io/github/downloads/DttHiper/Pagery/total?color=4f46e5&label=Downloads)](https://github.com/DttHiper/Pagery/releases)
+[![License](https://img.shields.io/github/license/DttHiper/Pagery?color=10b981&label=License)](./LICENSE)
+![Platform](https://img.shields.io/badge/Platform-macOS%20%7C%20Windows-1e293b)
+![Tauri](https://img.shields.io/badge/Tauri-v2-24C8DB?logo=tauri&logoColor=white)
+![React](https://img.shields.io/badge/React-19-61DAFB?logo=react&logoColor=111827)
+![TypeScript](https://img.shields.io/badge/TypeScript-5-3178C6?logo=typescript&logoColor=white)
+![Offline](https://img.shields.io/badge/Privacy-100%25%20Local%20%26%20Offline-0f766e)
+
 **Pagery** is an open-source, 100% local, offline desktop PDF editor built with **Tauri v2 (Rust)**, **React**, **TypeScript**, **Vite**, and **Tailwind CSS**. Every PDF operation — viewing, editing, signing, merging, and exporting — executes completely offline on your machine with zero cloud uploads and zero telemetry.
 
 [Türkçe Dokümantasyon (README.tr.md)](./README.tr.md)

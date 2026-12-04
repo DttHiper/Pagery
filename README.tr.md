@@ -1,5 +1,14 @@
 # Pagery (v1.3.6)
 
+[![Sürüm](https://img.shields.io/github/v/release/DttHiper/Pagery?color=6366f1&label=S%C3%BCr%C3%BCm)](https://github.com/DttHiper/Pagery/releases/latest)
+[![İndirmeler](https://img.shields.io/github/downloads/DttHiper/Pagery/total?color=4f46e5&label=%C4%B0ndirmeler)](https://github.com/DttHiper/Pagery/releases)
+[![Lisans](https://img.shields.io/github/license/DttHiper/Pagery?color=10b981&label=Lisans)](./LICENSE)
+![Platform](https://img.shields.io/badge/Platform-macOS%20%7C%20Windows-1e293b)
+![Tauri](https://img.shields.io/badge/Tauri-v2-24C8DB?logo=tauri&logoColor=white)
+![React](https://img.shields.io/badge/React-19-61DAFB?logo=react&logoColor=111827)
+![TypeScript](https://img.shields.io/badge/TypeScript-5-3178C6?logo=typescript&logoColor=white)
+![Çevrimdışı](https://img.shields.io/badge/Gizlilik-%25100%20Yerel%20%26%20%C3%87evrimd%C4%B1%C5%9F%C4%B1-0f766e)
+
 **Pagery**, **Tauri v2 (Rust)**, **React**, **TypeScript**, **Vite** ve **Tailwind CSS** ile geliştirilmiş açık kaynaklı, %100 yerel ve çevrimdışı çalışan masaüstü PDF düzenleyicisidir. Görüntüleme, düzenleme, imzalama, birleştirme ve dışa aktarma dahil tüm işlemler buluta yükleme veya telemetri olmadan tamamen cihazınızda çalışır.
 
 [English Documentation (README.md)](./README.md)
