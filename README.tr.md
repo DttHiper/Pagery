@@ -1,4 +1,4 @@
-# Pagery (v1.2.0)
+# Pagery (v1.3.0)
 
 **Pagery**, **Tauri v2 (Rust)**, **React**, **TypeScript**, **Vite** ve **Tailwind CSS** ile geliştirilmiş açık kaynaklı, %100 yerel ve çevrimdışı çalışan masaüstü PDF düzenleyicisidir. Görüntüleme, düzenleme, imzalama, birleştirme ve dışa aktarma dahil tüm işlemler buluta yükleme veya telemetri olmadan tamamen cihazınızda çalışır.
 
@@ -19,7 +19,7 @@
 - **Düzenleme ve Açıklama Araçları**
   - **Seç (`V`)**: Yerleştirilen nesneleri seçme, taşıma, yeniden boyutlandırma, özelliklerini düzenleme veya silme (`Delete` / `Backspace`).
   - **Metin Kutusu (`T`)**: Yerel **Noto Sans**, **Noto Serif** ve **Noto Sans Mono** yazı tipleriyle tam Türkçe/UTF-8 (`ğ ş ı İ ö ü ç`) desteği, yazı tipi ailesi, boyut, kalın, italik, renk, hizalama ve isteğe bağlı opak arka plan yaması.
-  - **Doğrudan PDF Metin Düzenleme (`E` veya `V` Modunda Çift Tıklama)**: Mevcut PDF metnine tıklayarak yazı tipi ailesini (Serif/Sans/Mono), kalın/italik stilini, boyutunu ve mürekkep rengini algılar, satır içinde kesintisiz düzenleme açar ve dışa aktarımda Rust (`lopdf`) ile PDF içerik akışını doğrudan günceller (taranmış/bileşik akışlarda yalnızca ilgili harf bölgesine hassas maske uygular).
+  - **Doğrudan PDF Metin Düzenleme (`E` veya `V` Modunda Çift Tıklama)**: Mevcut PDF metnine tıklayarak yazı tipi ailesini (Serif/Sans/Mono), kalın/italik stilini, kalibre edilmiş boyutunu ve mürekkep rengini algılar, tek satırda hiçbir harf/işaret kaybı olmadan kesintisiz düzenleme açar, vektör denklemleri/görselleri sürükleyerek düzenlemeye olanak tanır ve dışa aktarımda Rust (`lopdf`) ile PDF içerik akışını doğrudan günceller.
   - **Vurgula (`H`) ve Şekiller (`R`)**: Yarı saydam vurgulayıcı, dikdörtgen, çizgi, ok ve opak kapatma/beyazlatma kutusu.
   - **Çizim (`P`) ve İmza (`S`)**: Akıcı serbest çizim kalemi ve yerel kalıcılığa sahip İmza Stüdyosu (fare/izleme dörtgeni ile çizim veya yerel PNG içe aktarma).
 - **Doğru Dışa Aktarım ve Sıkıştırma**
@@ -29,7 +29,7 @@
 - **Arayüz, Dil Desteği ve Güncellemeler**
   - Varsayılan Koyu Tema ve Açık Tema geçişi sunan minimalist stüdyo arayüzü.
   - Üst çubuktan anında **İngilizce (`en`)** ve **Türkçe (`tr`)** dil değişimi.
-  - Açılışta otomatik güncelleme denetimi (**Şimdi Güncelle**, **Sonra Hatırlat**, **Bu Sürümü Atla**) ve yerel uygulama menüsünde **Check for Updates...** seçeneği.
+  - Açılışta otomatik güncelleme denetimi (**Şimdi Güncelle** ile uygulama içi otomatik indirme, kurulum ve yeniden başlatma, **Sonra Hatırlat**, **Bu Sürümü Atla**) ve yerel uygulama menüsünde **Check for Updates...** seçeneği.
 
 ---
 

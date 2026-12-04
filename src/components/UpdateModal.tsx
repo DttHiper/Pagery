@@ -3,6 +3,8 @@ import {
   ArrowDownToLine,
   CheckCircle2,
   Clock,
+  ExternalLink,
+  Loader2,
   SkipForward,
   Sparkles,
   X,
@@ -10,16 +12,24 @@ import {
 import { useI18n } from '../i18n';
 import type { UpdateInfo } from '../lib/platform';
 
+export type UpdateInstallStage = 'downloading' | 'installing' | 'restarting';
+
 interface UpdateModalProps {
   updateInfo: UpdateInfo | null;
+  installStage: UpdateInstallStage | null;
+  installError: string | null;
   onUpdateNow: () => void;
+  onOpenReleasePage: () => void;
   onRemindLater: () => void;
   onSkipVersion: () => void;
 }
 
 export const UpdateModal: React.FC<UpdateModalProps> = ({
   updateInfo,
+  installStage,
+  installError,
   onUpdateNow,
+  onOpenReleasePage,
   onRemindLater,
   onSkipVersion,
 }) => {
@@ -68,6 +78,8 @@ export const UpdateModal: React.FC<UpdateModalProps> = ({
     );
   }
 
+  const isBusy = installStage !== null;
+
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-xs">
       <div className="w-full max-w-md rounded-2xl border border-zinc-200 bg-white shadow-2xl dark:border-zinc-800 dark:bg-zinc-900">
@@ -82,8 +94,9 @@ export const UpdateModal: React.FC<UpdateModalProps> = ({
           </div>
           <button
             type="button"
+            disabled={isBusy}
             onClick={onRemindLater}
-            className="rounded-md p-1 text-zinc-500 hover:bg-zinc-100 dark:hover:bg-zinc-800"
+            className="rounded-md p-1 text-zinc-500 hover:bg-zinc-100 disabled:opacity-40 dark:hover:bg-zinc-800"
           >
             <X className="h-4 w-4" />
           </button>
@@ -124,28 +137,54 @@ export const UpdateModal: React.FC<UpdateModalProps> = ({
             </div>
           )}
 
+          {installError && (
+            <div className="rounded-xl border border-rose-500/30 bg-rose-500/10 p-3 text-xs text-rose-600 dark:text-rose-400">
+              <p>{installError}</p>
+              <button
+                type="button"
+                onClick={onOpenReleasePage}
+                className="mt-2 inline-flex items-center gap-1 font-semibold underline hover:opacity-80"
+              >
+                <ExternalLink className="h-3 w-3" />
+                <span>{t('updateModal.openReleasePage')}</span>
+              </button>
+            </div>
+          )}
+
           <div className="flex flex-col gap-2 border-t border-zinc-200 pt-3.5 dark:border-zinc-800">
             <button
               type="button"
+              disabled={isBusy}
               onClick={onUpdateNow}
-              className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg bg-indigo-600 px-3.5 py-2 text-xs font-semibold text-white transition hover:bg-indigo-500"
+              className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg bg-indigo-600 px-3.5 py-2 text-xs font-semibold text-white transition hover:bg-indigo-500 disabled:opacity-70"
             >
-              <ArrowDownToLine className="h-3.5 w-3.5" />
-              <span>{t('updateModal.updateNow')}</span>
+              {isBusy ? (
+                <>
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  <span>{t(`updateModal.${installStage}`)}</span>
+                </>
+              ) : (
+                <>
+                  <ArrowDownToLine className="h-3.5 w-3.5" />
+                  <span>{t('updateModal.updateNow')}</span>
+                </>
+              )}
             </button>
             <div className="grid grid-cols-2 gap-2">
               <button
                 type="button"
+                disabled={isBusy}
                 onClick={onRemindLater}
-                className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-zinc-300 px-3 py-1.5 text-xs font-medium text-zinc-700 transition hover:bg-zinc-100 dark:border-zinc-700 dark:text-zinc-300 dark:hover:bg-zinc-800"
+                className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-zinc-300 px-3 py-1.5 text-xs font-medium text-zinc-700 transition hover:bg-zinc-100 disabled:opacity-40 dark:border-zinc-700 dark:text-zinc-300 dark:hover:bg-zinc-800"
               >
                 <Clock className="h-3.5 w-3.5" />
                 <span>{t('updateModal.remindLater')}</span>
               </button>
               <button
                 type="button"
+                disabled={isBusy}
                 onClick={onSkipVersion}
-                className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-zinc-300 px-3 py-1.5 text-xs font-medium text-zinc-600 transition hover:bg-zinc-100 dark:border-zinc-700 dark:text-zinc-400 dark:hover:bg-zinc-800"
+                className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-zinc-300 px-3 py-1.5 text-xs font-medium text-zinc-600 transition hover:bg-zinc-100 disabled:opacity-40 dark:border-zinc-700 dark:text-zinc-400 dark:hover:bg-zinc-800"
               >
                 <SkipForward className="h-3.5 w-3.5" />
                 <span>{t('updateModal.skipVersion')}</span>

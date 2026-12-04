@@ -69,7 +69,7 @@
     "shapeVariant": "Shape Type",
     "deleteObject": "Delete Object",
     "changeSignature": "Choose / Draw Signature",
-    "smartTextHint": "Click any existing text on the page (or double-click in Select mode) to edit it directly in place.",
+    "smartTextHint": "Click existing text (or double-click in Select mode) to edit directly, or drag across equations/images to edit any region.",
     "signatureHint": "Click anywhere on the page to place your active signature."
   },
   "welcome": {
@@ -144,7 +144,12 @@
     "notesTitle": "Release Notes",
     "updateNow": "Update Now",
     "remindLater": "Remind Me Later",
-    "skipVersion": "Skip This Version"
+    "skipVersion": "Skip This Version",
+    "downloading": "Downloading update...",
+    "installing": "Installing update...",
+    "restarting": "Restarting Pagery...",
+    "installFailed": "Automatic update failed: {reason}",
+    "openReleasePage": "Open Release Page"
   },
   "common": {
     "close": "Close",

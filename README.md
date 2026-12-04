@@ -1,4 +1,4 @@
-# Pagery (v1.2.0)
+# Pagery (v1.3.0)
 
 **Pagery** is an open-source, 100% local, offline desktop PDF editor built with **Tauri v2 (Rust)**, **React**, **TypeScript**, **Vite**, and **Tailwind CSS**. Every PDF operation — viewing, editing, signing, merging, and exporting — executes completely offline on your machine with zero cloud uploads and zero telemetry.
 
@@ -19,7 +19,7 @@
 - **Editing & Annotation Tools**
   - **Select (`V`)**: Select, drag, resize, edit properties, or delete (`Delete` / `Backspace`) placed objects.
   - **Text Box (`T`)**: Add UTF-8 text (including Turkish characters `ğ ş ı İ ö ü ç`) using bundled **Noto Sans**, **Noto Serif**, and **Noto Sans Mono** fonts, with configurable family, size, bold, italic, color, alignment, and optional opaque background patch.
-  - **Direct PDF Text Edit (`E` or Double-Click in `V`)**: Click existing PDF text (or double-click in Select mode) to detect its font family (Serif/Sans/Mono), bold/italic style, size, and ink color, edit seamlessly inline, and rewrite the PDF content stream directly via Rust (`lopdf`) on export with zero whiteout artifacts (falling back to tight glyph masking on scanned/composite streams).
+  - **Direct PDF Text Edit (`E` or Double-Click in `V`)**: Click existing PDF text (or double-click in Select mode) to detect its font family (Serif/Sans/Mono), bold/italic style, calibrated size, and ink color, edit seamlessly inline with zero character/symbol clipping, drag across vector equations/images to edit non-text regions, and rewrite the PDF content stream directly via Rust (`lopdf`) on export.
   - **Highlight (`H`) & Shapes (`R`)**: Semi-transparent highlighter, rectangle, line, arrow, and solid whiteout/redact box.
   - **Draw (`P`) & Signature (`S`)**: Smooth freehand pen tool and Signature Studio (draw with mouse/trackpad or import a local PNG) with local persistence across documents.
 - **Accurate Export & Compression**
@@ -29,7 +29,7 @@
 - **UI/UX, Localization & Updates**
   - Minimalist studio interface with Dark Mode (default) and Light Mode toggle.
   - Instant **English (`en`)** and **Turkish (`tr`)** language switcher.
-  - Built-in update checker on startup (with **Update Now**, **Remind Me Later**, and **Skip This Version**) plus **Check for Updates...** in the native application menu.
+  - Built-in in-app auto-updater on startup (with **Update Now** automatic download, install & relaunch, **Remind Me Later**, and **Skip This Version**) plus **Check for Updates...** in the native application menu.
 
 ---
 

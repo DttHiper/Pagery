@@ -317,4 +317,76 @@ describe('pdfExporter integration with synthetic PDFs', () => {
       }
     }
   });
+
+  it('never wraps or drops trailing words/symbols in single-line direct PDF text edits', async () => {
+    const srcDoc = await PDFDocument.create();
+    srcDoc.addPage([600, 800]);
+    const srcBytes = await srcDoc.save();
+    const source: PdfSource = { id: 's-q27', name: 'q27.pdf', bytes: srcBytes };
+    const pages: PageEntry[] = [
+      {
+        id: 'pg-q27',
+        sourceId: 's-q27',
+        sourcePageIndex: 0,
+        originalRotation: 0,
+        extraRotation: 0,
+        cropBox: { x: 0, y: 0, width: 600, height: 800 },
+      },
+    ];
+
+    const longLine = '27. Find the equation of ellipse if the distance between directrices is 10 and ε = 3/4.';
+    const exported = await exportDocumentToPdf({
+      sources: { 's-q27': source },
+      pages,
+      annotationsByPage: {
+        'pg-q27': [
+          {
+            id: 'q27-edit',
+            pageId: 'pg-q27',
+            type: 'text',
+            x: 50,
+            y: 200,
+            // Deliberately narrower than rendered Serif width to verify zero wrapping
+            width: 240,
+            height: 18,
+            text: longLine,
+            fontSize: 11,
+            fontFamily: 'serif',
+            color: '#111827',
+            align: 'left',
+            bold: false,
+            italic: false,
+            originalSpan: {
+              pdfRect: { x: 50, y: 582, width: 240, height: 18 },
+              visualRect: { x: 50, y: 200, width: 240, height: 18 },
+              rawOrigins: [{ x: 50, y: 586 }],
+              maskColor: '#ffffff',
+              originalText: longLine,
+            },
+          },
+        ],
+      },
+      fontBytes: {
+        regular: REGULAR_FONT,
+        bold: BOLD_FONT,
+        variants: {
+          'serif-regular': REGULAR_FONT,
+        },
+      },
+      stripTextRegions: async (bytes, targets) => ({
+        bytes,
+        strippedIds: targets.map((t) => t.id),
+      }),
+    });
+
+    const proxy = await pdfjs.getDocument({ data: exported.slice(), verbosity: 0 }).promise;
+    const page = await proxy.getPage(1);
+    const tc = await page.getTextContent();
+    const fullText = tc.items
+      .filter((it): it is typeof it & { str: string } => 'str' in it)
+      .map((it) => it.str)
+      .join(' ');
+    expect(fullText).toContain('directrices is 10');
+    expect(fullText).toContain('ε = 3/4.');
+  });
 });

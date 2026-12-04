@@ -79,6 +79,7 @@ export type DocumentAction =
       recordHistory?: boolean;
     }
   | { type: 'DELETE_ANNOTATION'; pageId: string; annotationId: string }
+  | { type: 'DISCARD_LAST_DIRECT_EDIT'; pageId: string; annotationId: string }
   | { type: 'SELECT_ANNOTATION'; annotationId: string | null }
   | { type: 'SET_ACTIVE_PAGE'; pageId: string | null }
   | { type: 'TOGGLE_PAGE_SELECTION'; pageId: string }
@@ -272,6 +273,25 @@ export function documentReducer(
           state.selectedAnnotationId === action.annotationId
             ? null
             : state.selectedAnnotationId,
+      };
+    }
+
+    case 'DISCARD_LAST_DIRECT_EDIT': {
+      const currList = state.present.annotationsByPage[action.pageId] ?? [];
+      if (!currList.some((a) => a.id === action.annotationId)) return state;
+      const prevSnapshot = state.past[state.past.length - 1];
+      if (!prevSnapshot) return state;
+      const prevList = prevSnapshot.annotationsByPage[action.pageId] ?? [];
+      if (prevList.some((a) => a.id === action.annotationId)) return state;
+      return {
+        ...state,
+        past: state.past.slice(0, -1),
+        present: prevSnapshot,
+        selectedAnnotationId:
+          state.selectedAnnotationId === action.annotationId
+            ? null
+            : state.selectedAnnotationId,
+        isDirty: state.past.length > 1,
       };
     }
 

@@ -1,6 +1,8 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { useI18n } from '../i18n';
 import {
+  calibrateInlineFontSize,
+  measureCssTextWidth,
   sampleCanvasBackgroundColor,
   sampleCanvasTextColor,
 } from '../lib/pdfViewer';
@@ -40,6 +42,7 @@ interface AnnotationOverlayProps {
     patch: Partial<Annotation>,
     recordHistory?: boolean,
   ) => void;
+  onDiscardDirectEdit?: (id: string) => void;
   onRequestSignatureModal: () => void;
 }
 
@@ -65,6 +68,7 @@ export const AnnotationOverlay: React.FC<AnnotationOverlayProps> = ({
   onSelectAnnotation,
   onAddAnnotation,
   onUpdateAnnotation,
+  onDiscardDirectEdit,
   onRequestSignatureModal,
 }) => {
   const { t } = useI18n();
@@ -73,6 +77,7 @@ export const AnnotationOverlay: React.FC<AnnotationOverlayProps> = ({
 
   const [editingTextId, setEditingTextId] = useState<string | null>(null);
   const textEditRecordedRef = useRef(false);
+  const freshDirectEditIdRef = useRef<string | null>(null);
   const [hoveredSpanId, setHoveredSpanId] = useState<string | null>(null);
 
   useEffect(() => {
@@ -150,6 +155,9 @@ export const AnnotationOverlay: React.FC<AnnotationOverlayProps> = ({
     }
 
     if (activeTool === 'smartText') {
+      const pt = toPdfPoint(e.clientX, e.clientY);
+      e.currentTarget.setPointerCapture(e.pointerId);
+      setDraftBox({ x1: pt.x, y1: pt.y, x2: pt.x, y2: pt.y });
       return;
     }
 
@@ -406,6 +414,38 @@ export const AnnotationOverlay: React.FC<AnnotationOverlayProps> = ({
             strokeWidth: defaults.strokeWidth,
             opacity: defaults.shapeOpacity,
           });
+        } else if (activeTool === 'smartText') {
+          let bg = '#ffffff';
+          let ink = '#111827';
+          if (pdfCanvasRef.current) {
+            const rectCss = {
+              x: x * zoom,
+              y: y * zoom,
+              width: w * zoom,
+              height: h * zoom,
+            };
+            bg = sampleCanvasBackgroundColor(pdfCanvasRef.current, rectCss, dpr);
+            ink = sampleCanvasTextColor(pdfCanvasRef.current, rectCss, bg, dpr);
+          }
+          const id = uid('smart-region');
+          onAddAnnotation({
+            id,
+            pageId,
+            type: 'text',
+            x,
+            y,
+            width: w,
+            height: h,
+            text: '',
+            fontSize: Math.max(8, Math.min(36, Math.round(h * 0.72))),
+            fontFamily: defaults.fontFamily,
+            color: ink,
+            align: 'left',
+            bold: defaults.textBold,
+            italic: defaults.textItalic,
+            backgroundColor: bg,
+          });
+          setEditingTextId(id);
         } else if (activeTool === 'whiteout') {
           onAddAnnotation({
             id: uid('wo'),
@@ -441,10 +481,33 @@ export const AnnotationOverlay: React.FC<AnnotationOverlayProps> = ({
     }
     const id = uid('smart');
     const pad = 1;
-    const width = Math.max(8, span.width + pad * 2);
-    const height = Math.max(8, span.height + pad * 2);
+    const isVertical = span.textRotation === 90 || span.textRotation === 270;
+    const origReadingW = isVertical ? span.height : span.width;
+    const calibratedSize = calibrateInlineFontSize(
+      span.text,
+      span.fontSize,
+      origReadingW,
+      span.fontFamily,
+      span.bold,
+      span.italic,
+    );
+    const measuredW = measureCssTextWidth(
+      span.text,
+      calibratedSize,
+      span.fontFamily,
+      span.bold,
+      span.italic,
+    );
+    const neededReadingW = Math.max(origReadingW + pad * 2, measuredW + pad * 2 + 4);
+    const neededCrossH = Math.max(
+      (isVertical ? span.width : span.height) + pad * 2,
+      calibratedSize * 1.32,
+    );
+    const width = isVertical ? neededCrossH : neededReadingW;
+    const height = isVertical ? neededReadingW : neededCrossH;
     const x = Math.max(0, Math.min(visualWidth - width, span.x - pad));
     const y = Math.max(0, Math.min(visualHeight - height, span.y - pad));
+    freshDirectEditIdRef.current = id;
     onAddAnnotation({
       id,
       pageId,
@@ -454,7 +517,7 @@ export const AnnotationOverlay: React.FC<AnnotationOverlayProps> = ({
       width,
       height,
       text: span.text,
-      fontSize: Math.max(8, Math.round(span.fontSize * 10) / 10),
+      fontSize: calibratedSize,
       fontFamily: span.fontFamily,
       color: ink,
       align: 'left',
@@ -787,6 +850,7 @@ export const AnnotationOverlay: React.FC<AnnotationOverlayProps> = ({
                 {isEditing ? (
                   <textarea
                     autoFocus
+                    wrap={isInlineDirect && !ann.text.includes('\n') ? 'off' : 'soft'}
                     value={ann.text}
                     placeholder={t('common.textPlaceholder')}
                     onChange={(e) => {
@@ -816,7 +880,20 @@ export const AnnotationOverlay: React.FC<AnnotationOverlayProps> = ({
                       }
                       onUpdateAnnotation(ann.id, patch, shouldRecord);
                     }}
-                    onBlur={() => setEditingTextId(null)}
+                    onBlur={() => {
+                      setEditingTextId(null);
+                      if (
+                        freshDirectEditIdRef.current === ann.id &&
+                        ann.originalSpan &&
+                        ann.text === ann.originalSpan.originalText &&
+                        !textEditRecordedRef.current
+                      ) {
+                        freshDirectEditIdRef.current = null;
+                        onDiscardDirectEdit?.(ann.id);
+                      } else {
+                        freshDirectEditIdRef.current = null;
+                      }
+                    }}
                     onPointerDown={(e) => e.stopPropagation()}
                     className="h-full w-full resize-none bg-transparent outline-none overflow-hidden"
                     style={{
@@ -825,6 +902,8 @@ export const AnnotationOverlay: React.FC<AnnotationOverlayProps> = ({
                       fontFamily: resolvedFamily,
                       fontStyle: ann.italic ? 'italic' : 'normal',
                       lineHeight: 1.25,
+                      whiteSpace:
+                        isInlineDirect && !ann.text.includes('\n') ? 'pre' : 'pre-wrap',
                       color: ann.color,
                       textAlign: ann.align,
                       fontWeight: ann.bold ? 700 : 400,
@@ -832,13 +911,15 @@ export const AnnotationOverlay: React.FC<AnnotationOverlayProps> = ({
                   />
                 ) : (
                   <div
-                    className="h-full w-full overflow-hidden whitespace-pre-wrap break-words"
+                    className="h-full w-full overflow-visible break-words"
                     style={{
                       padding: innerPad,
                       fontSize: ann.fontSize * zoom,
                       fontFamily: resolvedFamily,
                       fontStyle: ann.italic ? 'italic' : 'normal',
                       lineHeight: 1.25,
+                      whiteSpace:
+                        isInlineDirect && !ann.text.includes('\n') ? 'pre' : 'pre-wrap',
                       color: ann.color,
                       textAlign: ann.align,
                       fontWeight: ann.bold ? 700 : 400,

@@ -10,7 +10,7 @@ import { SignatureModal } from './components/SignatureModal';
 import { ThumbnailSidebar } from './components/ThumbnailSidebar';
 import { ToastBanner, type ToastMessage } from './components/ToastBanner';
 import { TopToolbar } from './components/TopToolbar';
-import { UpdateModal } from './components/UpdateModal';
+import { UpdateModal, type UpdateInstallStage } from './components/UpdateModal';
 import { WelcomeScreen } from './components/WelcomeScreen';
 import { normalizeRotation } from './lib/pdfCoordinates';
 import {
@@ -27,6 +27,7 @@ import {
 import {
   type UpdateInfo,
   checkForUpdates,
+  downloadAndInstallUpdate,
   getSkippedUpdateVersion,
   isTauriEnv,
   loadSavedSignatures,
@@ -102,6 +103,9 @@ const PageryWorkspace: React.FC = () => {
     total: number;
   } | null>(null);
   const [availableUpdate, setAvailableUpdate] = useState<UpdateInfo | null>(null);
+  const [updateInstallStage, setUpdateInstallStage] =
+    useState<UpdateInstallStage | null>(null);
+  const [updateInstallError, setUpdateInstallError] = useState<string | null>(null);
 
   const toastTimerRef = useRef<number | null>(null);
 
@@ -161,18 +165,31 @@ const PageryWorkspace: React.FC = () => {
   useEffect(() => {
     if (!isTauriEnv()) return;
     runUpdateCheck(false);
-    let unlisten: (() => void) | undefined;
+    let unlistenMenu: (() => void) | undefined;
+    let unlistenProgress: (() => void) | undefined;
     listen('menu-check-updates', () => {
+      setUpdateInstallStage(null);
+      setUpdateInstallError(null);
       runUpdateCheck(true);
     })
       .then((fn) => {
-        unlisten = fn;
+        unlistenMenu = fn;
       })
       .catch(() => {
         // ignore if event listener unavailable
       });
+    listen<UpdateInstallStage>('update-progress', (event) => {
+      setUpdateInstallStage(event.payload);
+    })
+      .then((fn) => {
+        unlistenProgress = fn;
+      })
+      .catch(() => {
+        // ignore
+      });
     return () => {
-      unlisten?.();
+      unlistenMenu?.();
+      unlistenProgress?.();
     };
   }, [runUpdateCheck]);
 
@@ -770,6 +787,13 @@ const PageryWorkspace: React.FC = () => {
                 recordHistory,
               })
             }
+            onDiscardDirectEdit={(pageId, annotationId) =>
+              dispatch({
+                type: 'DISCARD_LAST_DIRECT_EDIT',
+                pageId,
+                annotationId,
+              })
+            }
             onRequestSignatureModal={() => setSignatureModalOpen(true)}
           />
 
@@ -854,18 +878,47 @@ const PageryWorkspace: React.FC = () => {
 
       <UpdateModal
         updateInfo={availableUpdate}
-        onUpdateNow={() => {
+        installStage={updateInstallStage}
+        installError={updateInstallError}
+        onUpdateNow={async () => {
+          if (!availableUpdate) return;
+          if (!availableUpdate.downloadUrl || !isTauriEnv()) {
+            openReleaseUrl(availableUpdate.releaseUrl).catch(() => {});
+            setAvailableUpdate(null);
+            return;
+          }
+          setUpdateInstallError(null);
+          setUpdateInstallStage('downloading');
+          try {
+            await downloadAndInstallUpdate(availableUpdate.downloadUrl);
+          } catch (err: unknown) {
+            const msg = err instanceof Error ? err.message : String(err);
+            setUpdateInstallStage(null);
+            setUpdateInstallError(
+              t('updateModal.installFailed', { reason: msg }),
+            );
+          }
+        }}
+        onOpenReleasePage={() => {
           if (availableUpdate) {
             openReleaseUrl(availableUpdate.releaseUrl).catch(() => {});
           }
           setAvailableUpdate(null);
+          setUpdateInstallStage(null);
+          setUpdateInstallError(null);
         }}
-        onRemindLater={() => setAvailableUpdate(null)}
+        onRemindLater={() => {
+          setAvailableUpdate(null);
+          setUpdateInstallStage(null);
+          setUpdateInstallError(null);
+        }}
         onSkipVersion={() => {
           if (availableUpdate) {
             setSkippedUpdateVersion(availableUpdate.latestVersion);
           }
           setAvailableUpdate(null);
+          setUpdateInstallStage(null);
+          setUpdateInstallError(null);
         }}
       />
 

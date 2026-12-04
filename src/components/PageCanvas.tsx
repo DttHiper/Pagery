@@ -31,6 +31,7 @@ interface PageCanvasProps {
     patch: Partial<Annotation>,
     recordHistory?: boolean,
   ) => void;
+  onDiscardDirectEdit?: (id: string) => void;
   onRequestSignatureModal: () => void;
 }
 
@@ -47,6 +48,7 @@ export const PageCanvas: React.FC<PageCanvasProps> = ({
   onSelectAnnotation,
   onAddAnnotation,
   onUpdateAnnotation,
+  onDiscardDirectEdit,
   onRequestSignatureModal,
 }) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -123,6 +125,7 @@ export const PageCanvas: React.FC<PageCanvasProps> = ({
         onSelectAnnotation={onSelectAnnotation}
         onAddAnnotation={onAddAnnotation}
         onUpdateAnnotation={onUpdateAnnotation}
+        onDiscardDirectEdit={onDiscardDirectEdit}
         onRequestSignatureModal={onRequestSignatureModal}
       />
     </div>

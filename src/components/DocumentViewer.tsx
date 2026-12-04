@@ -32,6 +32,7 @@ interface DocumentViewerProps {
     patch: Partial<Annotation>,
     recordHistory?: boolean,
   ) => void;
+  onDiscardDirectEdit?: (pageId: string, annId: string) => void;
   onRequestSignatureModal: () => void;
 }
 
@@ -52,6 +53,7 @@ export const DocumentViewer: React.FC<DocumentViewerProps> = ({
   onSelectAnnotation,
   onAddAnnotation,
   onUpdateAnnotation,
+  onDiscardDirectEdit,
   onRequestSignatureModal,
 }) => {
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -154,6 +156,9 @@ export const DocumentViewer: React.FC<DocumentViewerProps> = ({
             onAddAnnotation={(ann) => onAddAnnotation(page.id, ann)}
             onUpdateAnnotation={(annId, patch, rec) =>
               onUpdateAnnotation(page.id, annId, patch, rec)
+            }
+            onDiscardDirectEdit={(annId) =>
+              onDiscardDirectEdit?.(page.id, annId)
             }
             onRequestSignatureModal={onRequestSignatureModal}
           />

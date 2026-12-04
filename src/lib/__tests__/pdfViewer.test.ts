@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   buildSmartTextSpans,
+  calibrateInlineFontSize,
   detectFontStyle,
   enforceSmoothCanvasContext,
 } from '../pdfViewer';
@@ -127,5 +128,34 @@ describe('buildSmartTextSpans', () => {
       bold: true,
       italic: false,
     });
+  });
+
+  it('preserves zero-width symbol glyphs and calibrates inline font size cleanly', () => {
+    const spans = buildSmartTextSpans(
+      [
+        {
+          str: 'ε',
+          transform: [11, 0, 0, 11, 100, 500],
+          width: 0,
+          height: 11,
+          fontName: 'CMMI10',
+        },
+      ],
+      [1, 0, 0, -1, 0, 800],
+    );
+    expect(spans).toHaveLength(1);
+    expect(spans[0].width).toBeGreaterThanOrEqual(4);
+    expect(spans[0].text).toBe('ε');
+
+    const calibrated = calibrateInlineFontSize(
+      'Find the equation of ellipse if the distance between directrices is 10',
+      12,
+      200,
+      'serif',
+      false,
+      false,
+    );
+    expect(calibrated).toBeGreaterThanOrEqual(12 * 0.78);
+    expect(calibrated).toBeLessThanOrEqual(12);
   });
 });

@@ -183,7 +183,10 @@ export function buildSmartTextSpans(
     const vx = lenY > 1e-6 ? tx[2] / lenY : uy;
     const vy = lenY > 1e-6 ? tx[3] / lenY : -ux;
 
-    const advance = Math.max(4, Math.abs(item.width));
+    const advance =
+      Math.abs(item.width) >= 1
+        ? Math.abs(item.width)
+        : Math.max(4, fontSize * 0.48 * item.str.length);
     const ascent = fontSize * 0.88;
     const descent = fontSize * 0.22;
 
@@ -496,4 +499,61 @@ export function sampleCanvasTextColor(
   };
   const toHex = (n: number) => n.toString(16).padStart(2, '0');
   return `#${toHex(median(top.map((c) => c.r)))}${toHex(median(top.map((c) => c.g)))}${toHex(median(top.map((c) => c.b)))}`;
+}
+
+let measureCtx: CanvasRenderingContext2D | null = null;
+
+/**
+ * Measures rendered text width using the matched CSS Noto font family.
+ * Falls back to a conservative character-width estimate in non-DOM environments.
+ */
+export function measureCssTextWidth(
+  text: string,
+  fontSize: number,
+  fontFamily: FontFamily = 'sans',
+  bold = false,
+  italic = false,
+): number {
+  if (!text) return 0;
+  if (typeof document !== 'undefined') {
+    if (!measureCtx) {
+      const c = document.createElement('canvas');
+      measureCtx = c.getContext('2d');
+    }
+    if (measureCtx) {
+      const fam =
+        fontFamily === 'serif'
+          ? '"Noto Serif", Georgia, serif'
+          : fontFamily === 'mono'
+            ? '"Noto Sans Mono", monospace'
+            : '"Noto Sans", sans-serif';
+      measureCtx.font = `${italic ? 'italic ' : ''}${bold ? 'bold ' : ''}${fontSize}px ${fam}`;
+      return measureCtx.measureText(text).width;
+    }
+  }
+  return text.length * fontSize * 0.56;
+}
+
+/**
+ * Calibrates inline font size so that wider bundled font metrics (e.g. Noto Serif
+ * vs PDF Times New Roman) still fit the original PDF span width without clipping
+ * or colliding with neighboring elements.
+ */
+export function calibrateInlineFontSize(
+  text: string,
+  originalFontSize: number,
+  targetWidth: number,
+  fontFamily: FontFamily = 'sans',
+  bold = false,
+  italic = false,
+): number {
+  if (!text || targetWidth <= 0) return Math.max(8, Math.round(originalFontSize * 10) / 10);
+  const measured = measureCssTextWidth(text, originalFontSize, fontFamily, bold, italic);
+  if (measured <= targetWidth * 1.01) {
+    return Math.max(6, Math.round(originalFontSize * 10) / 10);
+  }
+  const ratio = targetWidth / measured;
+  const scaled = originalFontSize * ratio;
+  const minAllowed = Math.max(6, originalFontSize * 0.78);
+  return Math.round(Math.max(minAllowed, scaled) * 10) / 10;
 }

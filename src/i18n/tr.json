@@ -69,7 +69,7 @@
     "shapeVariant": "Şekil Türü",
     "deleteObject": "Nesneyi Sil",
     "changeSignature": "İmza Seç / Çiz",
-    "smartTextHint": "Doğrudan yerinde düzenlemek için sayfadaki herhangi bir metne tıklayın (veya Seç modunda çift tıklayın).",
+    "smartTextHint": "Doğrudan düzenlemek için mevcut metne tıklayın (veya Seç modunda çift tıklayın) ya da denklem/görsel alanları sürükleyerek düzenleyin.",
     "signatureHint": "Etkin imzanızı yerleştirmek için sayfada herhangi bir yere tıklayın."
   },
   "welcome": {
@@ -144,7 +144,12 @@
     "notesTitle": "Sürüm Notları",
     "updateNow": "Şimdi Güncelle",
     "remindLater": "Sonra Hatırlat",
-    "skipVersion": "Bu Sürümü Atla"
+    "skipVersion": "Bu Sürümü Atla",
+    "downloading": "Güncelleme indiriliyor...",
+    "installing": "Güncelleme kuruluyor...",
+    "restarting": "Pagery yeniden başlatılıyor...",
+    "installFailed": "Otomatik güncelleme başarısız: {reason}",
+    "openReleasePage": "Sürüm Sayfasını Aç"
   },
   "common": {
     "close": "Kapat",

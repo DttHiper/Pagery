@@ -200,6 +200,8 @@ export interface UpdateInfo {
   releaseUrl: string;
   releaseNotes: string;
   hasUpdate: boolean;
+  downloadUrl?: string | null;
+  assetName?: string | null;
 }
 
 const SKIPPED_VERSION_KEY = 'pagery.skippedUpdateVersion';
@@ -227,6 +229,11 @@ export function setSkippedUpdateVersion(version: string | null): void {
 export async function checkForUpdates(): Promise<UpdateInfo | null> {
   if (!isTauriEnv()) return null;
   return invoke<UpdateInfo>('check_for_updates');
+}
+
+export async function downloadAndInstallUpdate(downloadUrl: string): Promise<void> {
+  if (!isTauriEnv()) return;
+  await invoke('download_and_install_update', { downloadUrl });
 }
 
 export async function openReleaseUrl(url: string): Promise<void> {

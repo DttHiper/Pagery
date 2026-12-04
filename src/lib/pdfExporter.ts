@@ -365,18 +365,46 @@ function drawTextAnnotation(
   const paddingX = ann.originalSpan ? 1 : 3;
   const paddingY = ann.originalSpan ? 1 : 2;
   const lineHeight = ann.fontSize * 1.25;
-  const lines = wrapTextLines(
-    ann.text,
-    font,
-    ann.fontSize,
-    Math.max(12, boxLocalW - paddingX * 2),
-  );
+  const lines =
+    ann.originalSpan && !ann.text.includes('\n')
+      ? [ann.text]
+      : wrapTextLines(
+          ann.text,
+          font,
+          ann.fontSize,
+          Math.max(12, boxLocalW - paddingX * 2),
+        );
   const textColor = hexToRgb(ann.color);
+  const safeFallbackFont =
+    embeddedFonts.get(ann.bold ? 'sans-bold' : 'sans-regular') ?? font;
 
   lines.forEach((line, idx) => {
     if (!line) return;
+    let drawFont = font;
+    let safeLine = line;
+    try {
+      drawFont.encodeText(safeLine);
+    } catch {
+      drawFont = safeFallbackFont;
+      try {
+        drawFont.encodeText(safeLine);
+      } catch {
+        safeLine = Array.from(safeLine)
+          .filter((ch) => {
+            try {
+              drawFont.encodeText(ch);
+              return true;
+            } catch {
+              return false;
+            }
+          })
+          .join('');
+      }
+    }
+    if (!safeLine) return;
+
     const lv = paddingY + ann.fontSize * 0.88 + idx * lineHeight;
-    const lineWidth = font.widthOfTextAtSize(line, ann.fontSize);
+    const lineWidth = drawFont.widthOfTextAtSize(safeLine, ann.fontSize);
     let lu = paddingX;
     if (ann.align === 'center') {
       lu = Math.max(paddingX, (boxLocalW - lineWidth) / 2);
@@ -391,11 +419,11 @@ function drawTextAnnotation(
       cropBox,
       rotation,
     );
-    page.drawText(line, {
+    page.drawText(safeLine, {
       x: pos.x,
       y: pos.y,
       size: ann.fontSize,
-      font,
+      font: drawFont,
       color: textColor,
       rotate: degrees(pos.rotateDegrees),
     });
@@ -459,6 +487,7 @@ export async function exportDocumentToPdf({
             ann.italic ?? false,
           ),
         );
+        neededVariants.add(ann.bold ? 'sans-bold' : 'sans-regular');
       }
     }
   }
