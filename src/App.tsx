@@ -13,6 +13,7 @@ import { TopToolbar } from './components/TopToolbar';
 import { UpdateModal, type UpdateProgress } from './components/UpdateModal';
 import { WelcomeScreen } from './components/WelcomeScreen';
 import { normalizeRotation } from './lib/pdfCoordinates';
+import { computeStepZoom } from './lib/zoomUtils';
 import {
   exportCompressedPdf,
   exportDocumentToPdf,
@@ -612,13 +613,13 @@ const PageryWorkspace: React.FC = () => {
       if (mod && (e.key === '=' || e.key === '+') && !isTyping) {
         e.preventDefault();
         setZoomMode('custom');
-        setZoom((z) => Math.min(4, Math.round((z + 0.15) * 100) / 100));
+        setZoom((z) => computeStepZoom(z, 'in'));
         return;
       }
       if (mod && e.key === '-' && !isTyping) {
         e.preventDefault();
         setZoomMode('custom');
-        setZoom((z) => Math.max(0.25, Math.round((z - 0.15) * 100) / 100));
+        setZoom((z) => computeStepZoom(z, 'out'));
         return;
       }
       if (mod && e.key === '0' && !isTyping) {
@@ -721,11 +722,11 @@ const PageryWorkspace: React.FC = () => {
         onRedo={() => dispatch({ type: 'REDO' })}
         onZoomIn={() => {
           setZoomMode('custom');
-          setZoom((z) => Math.min(4, Math.round((z + 0.15) * 100) / 100));
+          setZoom((z) => computeStepZoom(z, 'in'));
         }}
         onZoomOut={() => {
           setZoomMode('custom');
-          setZoom((z) => Math.max(0.25, Math.round((z - 0.15) * 100) / 100));
+          setZoom((z) => computeStepZoom(z, 'out'));
         }}
         onFitWidth={() => setZoomMode('fitWidth')}
         onFitPage={() => setZoomMode('fitPage')}

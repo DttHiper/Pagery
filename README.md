@@ -1,4 +1,4 @@
-# Pagery (v1.3.2)
+# Pagery (v1.3.3)
 
 **Pagery** is an open-source, 100% local, offline desktop PDF editor built with **Tauri v2 (Rust)**, **React**, **TypeScript**, **Vite**, and **Tailwind CSS**. Every PDF operation — viewing, editing, signing, merging, and exporting — executes completely offline on your machine with zero cloud uploads and zero telemetry.
 
@@ -11,7 +11,7 @@
 - **High-DPI Viewer & Navigation**
   - Open PDFs via native file picker (`Ctrl/Cmd+O`) or drag-and-drop onto the window.
   - Sharp `devicePixelRatio`-aware rendering powered by a locally bundled `pdfjs-dist` worker.
-  - Zoom controls (`-`, `+`, Fit Width, Fit Page, `Ctrl/Cmd + Wheel`), smooth scrolling, page counter, and collapsible thumbnail sidebar.
+  - Smooth, cursor-anchored zoom controls (`-`, `+`, Fit Width, Fit Page, native trackpad pinch-to-zoom & `Ctrl/Cmd + Wheel` with zero-flicker HiDPI re-rendering), smooth scrolling, page counter, and collapsible thumbnail sidebar.
   - Graceful, localized error handling for password-protected or corrupted PDFs.
 - **Page Management (`pdf-lib`)**
   - Drag-and-drop page reordering in the thumbnail sidebar.
@@ -160,11 +160,13 @@ Pagery/
 │   │   │   ├── documentReducer.test.ts
 │   │   │   ├── pdfCoordinates.test.ts
 │   │   │   ├── pdfExportIntegration.test.ts
-│   │   │   └── pdfViewer.test.ts
+│   │   │   ├── pdfViewer.test.ts
+│   │   │   └── zoomUtils.test.ts
 │   │   ├── pdfCoordinates.ts
 │   │   ├── pdfExporter.ts
 │   │   ├── pdfViewer.ts
-│   │   └── platform.ts
+│   │   ├── platform.ts
+│   │   └── zoomUtils.ts
 │   ├── store/
 │   │   └── documentReducer.ts
 │   └── types/

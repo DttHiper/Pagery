@@ -1,4 +1,4 @@
-# Pagery (v1.3.2)
+# Pagery (v1.3.3)
 
 **Pagery**, **Tauri v2 (Rust)**, **React**, **TypeScript**, **Vite** ve **Tailwind CSS** ile geliştirilmiş açık kaynaklı, %100 yerel ve çevrimdışı çalışan masaüstü PDF düzenleyicisidir. Görüntüleme, düzenleme, imzalama, birleştirme ve dışa aktarma dahil tüm işlemler buluta yükleme veya telemetri olmadan tamamen cihazınızda çalışır.
 
@@ -11,7 +11,7 @@
 - **Yüksek DPI Görüntüleyici ve Gezinme**
   - Yerel dosya seçici (`Ctrl/Cmd+O`) veya pencereye sürükle-bırak ile PDF açma.
   - Yerel olarak paketlenmiş `pdfjs-dist` worker ile `devicePixelRatio` destekli net sayfa çizimi.
-  - Yakınlaştırma kontrolleri (`-`, `+`, Genişliğe Sığdır, Sayfaya Sığdır, `Ctrl/Cmd + Tekerlek`), akıcı kaydırma, sayfa sayacı ve daraltılabilir sol küçük resim paneli.
+  - Akıcı, imleç odaklı yakınlaştırma kontrolleri (`-`, `+`, Genişliğe Sığdır, Sayfaya Sığdır, doğal izleme dörtgeni kıstırma hareketi ve `Ctrl/Cmd + Tekerlek`, titreşimsiz yüksek DPI yeniden çizimi), akıcı kaydırma, sayfa sayacı ve daraltılabilir sol küçük resim paneli.
   - Parola korumalı veya bozuk PDF dosyaları için çökmeden, yerelleştirilmiş hata yönetimi.
 - **Sayfa Yönetimi (`pdf-lib`)**
   - Küçük resim kenar çubuğunda sürükle-bırak ile sayfa sıralama.
@@ -160,11 +160,13 @@ Pagery/
 │   │   │   ├── documentReducer.test.ts
 │   │   │   ├── pdfCoordinates.test.ts
 │   │   │   ├── pdfExportIntegration.test.ts
-│   │   │   └── pdfViewer.test.ts
+│   │   │   ├── pdfViewer.test.ts
+│   │   │   └── zoomUtils.test.ts
 │   │   ├── pdfCoordinates.ts
 │   │   ├── pdfExporter.ts
 │   │   ├── pdfViewer.ts
-│   │   └── platform.ts
+│   │   ├── platform.ts
+│   │   └── zoomUtils.ts
 │   ├── store/
 │   │   └── documentReducer.ts
 │   └── types/

@@ -14,6 +14,8 @@ import type {
 } from '../types/pdf';
 import { AnnotationOverlay } from './AnnotationOverlay';
 
+const ZOOM_RERENDER_DEBOUNCE_MS = 120;
+
 interface PageCanvasProps {
   page: PageEntry;
   proxy: PDFDocumentProxy | undefined;
@@ -52,6 +54,7 @@ export const PageCanvas: React.FC<PageCanvasProps> = ({
   onRequestSignatureModal,
 }) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const renderedIdentityRef = useRef<string | null>(null);
   const [textSpans, setTextSpans] = useState<TextSpanBox[]>([]);
   const dpr = Math.min(window.devicePixelRatio || 1, 3);
 
@@ -60,9 +63,32 @@ export const PageCanvas: React.FC<PageCanvasProps> = ({
   const cssWidth = visual.width * zoom;
   const cssHeight = visual.height * zoom;
 
+  // Extract smart text spans only when source page or rotation changes (independent of zoom)
+  useEffect(() => {
+    let cancelled = false;
+    async function loadSpans() {
+      if (!proxy) return;
+      try {
+        const pdfPage = await proxy.getPage(page.sourcePageIndex + 1);
+        if (cancelled) return;
+        const spans = await extractSmartTextSpans(pdfPage, effRot);
+        if (!cancelled) setTextSpans(spans);
+      } catch {
+        // ignore extraction errors during rapid document switches
+      }
+    }
+    loadSpans();
+    return () => {
+      cancelled = true;
+    };
+  }, [proxy, page.sourcePageIndex, effRot]);
+
+  // Double-buffered offscreen render: instant CSS scaling during pinch/zoom + debounced crisp HiDPI swap
   useEffect(() => {
     let cancelled = false;
     let renderTask: { cancel: () => void; promise: Promise<void> } | null = null;
+    const identity = `${page.sourceId}:${page.sourcePageIndex}:${effRot}`;
+    const isInitialOrPageChange = renderedIdentityRef.current !== identity;
 
     async function renderPage() {
       if (!proxy || !canvasRef.current) return;
@@ -71,31 +97,52 @@ export const PageCanvas: React.FC<PageCanvasProps> = ({
         if (cancelled || !canvasRef.current) return;
 
         const viewport = pdfPage.getViewport({ scale: zoom * dpr, rotation: effRot });
-        const canvas = canvasRef.current;
-        canvas.width = Math.max(1, Math.floor(viewport.width));
-        canvas.height = Math.max(1, Math.floor(viewport.height));
-        const ctx = canvas.getContext('2d');
-        if (!ctx) return;
-        enforceSmoothCanvasContext(ctx);
+        const targetW = Math.max(1, Math.floor(viewport.width));
+        const targetH = Math.max(1, Math.floor(viewport.height));
 
-        renderTask = pdfPage.render({ canvasContext: ctx, viewport });
+        const offscreen = document.createElement('canvas');
+        offscreen.width = targetW;
+        offscreen.height = targetH;
+        const offCtx = offscreen.getContext('2d');
+        if (!offCtx) return;
+        enforceSmoothCanvasContext(offCtx);
+
+        renderTask = pdfPage.render({ canvasContext: offCtx, viewport });
         await renderTask.promise;
 
-        if (!cancelled) {
-          const spans = await extractSmartTextSpans(pdfPage, effRot);
-          if (!cancelled) setTextSpans(spans);
+        if (cancelled || !canvasRef.current) return;
+        const visibleCanvas = canvasRef.current;
+        visibleCanvas.width = targetW;
+        visibleCanvas.height = targetH;
+        const visibleCtx = visibleCanvas.getContext('2d');
+        if (visibleCtx) {
+          enforceSmoothCanvasContext(visibleCtx);
+          visibleCtx.drawImage(offscreen, 0, 0);
         }
+        renderedIdentityRef.current = identity;
       } catch {
         // ignore cancelled render tasks during rapid zoom
       }
     }
 
-    renderPage();
+    if (isInitialOrPageChange) {
+      renderPage();
+      return () => {
+        cancelled = true;
+        renderTask?.cancel();
+      };
+    }
+
+    const timer = window.setTimeout(() => {
+      renderPage();
+    }, ZOOM_RERENDER_DEBOUNCE_MS);
+
     return () => {
       cancelled = true;
+      window.clearTimeout(timer);
       renderTask?.cancel();
     };
-  }, [proxy, page.sourcePageIndex, effRot, zoom, dpr]);
+  }, [proxy, page.sourceId, page.sourcePageIndex, effRot, zoom, dpr]);
 
   return (
     <div

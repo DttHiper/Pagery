@@ -1,6 +1,11 @@
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useLayoutEffect, useRef } from 'react';
 import type { PDFDocumentProxy } from 'pdfjs-dist';
 import { getVisualPageSize, normalizeRotation } from '../lib/pdfCoordinates';
+import {
+  clampZoom,
+  computeAnchoredScroll,
+  computeWheelZoomFactor,
+} from '../lib/zoomUtils';
 import type {
   Annotation,
   PageEntry,
@@ -9,6 +14,19 @@ import type {
   ZoomMode,
 } from '../types/pdf';
 import { PageCanvas } from './PageCanvas';
+
+interface SafariGestureEvent extends Event {
+  scale: number;
+  clientX: number;
+  clientY: number;
+}
+
+interface PendingAnchor {
+  prevZoom: number;
+  nextZoom: number;
+  pointerOffsetX: number;
+  pointerOffsetY: number;
+}
 
 interface DocumentViewerProps {
   pages: PageEntry[];
@@ -58,6 +76,12 @@ export const DocumentViewer: React.FC<DocumentViewerProps> = ({
 }) => {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const pageRefs = useRef<Map<string, HTMLDivElement>>(new Map());
+  const zoomRef = useRef(zoom);
+  const onChangeZoomRef = useRef(onChangeZoom);
+  const pendingAnchorRef = useRef<PendingAnchor | null>(null);
+
+  zoomRef.current = zoom;
+  onChangeZoomRef.current = onChangeZoom;
 
   const registerPageRef = (pageId: string, el: HTMLDivElement | null) => {
     if (el) {
@@ -92,6 +116,131 @@ export const DocumentViewer: React.FC<DocumentViewerProps> = ({
     return () => ro.disconnect();
   }, [zoomMode, pages, activePageId, onChangeZoom]);
 
+  // Synchronously adjust scroll position right after zoom commits so the cursor focal point stays locked
+  useLayoutEffect(() => {
+    const anchor = pendingAnchorRef.current;
+    const container = containerRef.current;
+    if (!anchor || !container) return;
+    pendingAnchorRef.current = null;
+
+    const nextScroll = computeAnchoredScroll({
+      scrollLeft: container.scrollLeft,
+      scrollTop: container.scrollTop,
+      pointerOffsetX: anchor.pointerOffsetX,
+      pointerOffsetY: anchor.pointerOffsetY,
+      prevZoom: anchor.prevZoom,
+      nextZoom: zoom,
+    });
+    container.scrollLeft = nextScroll.scrollLeft;
+    container.scrollTop = nextScroll.scrollTop;
+  }, [zoom]);
+
+  // Native non-passive wheel & Safari/WKWebView trackpad pinch zoom with rAF batching
+  useEffect(() => {
+    const container = containerRef.current;
+    if (!container) return;
+
+    let rafId: number | null = null;
+    let pendingFactor = 1;
+    let pointerClientX = 0;
+    let pointerClientY = 0;
+    let inNativeGesture = false;
+    let lastGestureAt = 0;
+    let lastGestureScale = 1;
+
+    const flushZoom = () => {
+      rafId = null;
+      const factor = pendingFactor;
+      pendingFactor = 1;
+      if (Math.abs(factor - 1) < 1e-4) return;
+
+      const prevZoom = zoomRef.current;
+      const nextZoom = clampZoom(prevZoom * factor);
+      if (nextZoom === prevZoom) return;
+
+      const rect = container.getBoundingClientRect();
+      pendingAnchorRef.current = {
+        prevZoom,
+        nextZoom,
+        pointerOffsetX: pointerClientX - rect.left,
+        pointerOffsetY: pointerClientY - rect.top,
+      };
+      zoomRef.current = nextZoom;
+      onChangeZoomRef.current(nextZoom, 'custom');
+    };
+
+    const scheduleZoom = (factor: number, clientX: number, clientY: number) => {
+      pendingFactor *= factor;
+      pointerClientX = clientX;
+      pointerClientY = clientY;
+      if (rafId === null) {
+        rafId = window.requestAnimationFrame(flushZoom);
+      }
+    };
+
+    const onWheel = (e: WheelEvent) => {
+      if (!(e.ctrlKey || e.metaKey)) return;
+      e.preventDefault();
+      // During an active macOS WKWebView native pinch gesture, gesturechange drives 1:1 scale
+      if (inNativeGesture && performance.now() - lastGestureAt < 500) {
+        return;
+      }
+      inNativeGesture = false;
+      const factor = computeWheelZoomFactor(e.deltaY, e.deltaMode, e.ctrlKey);
+      scheduleZoom(factor, e.clientX, e.clientY);
+    };
+
+    const onGestureStart = (e: Event) => {
+      e.preventDefault();
+      const ge = e as SafariGestureEvent;
+      inNativeGesture = true;
+      lastGestureAt = performance.now();
+      lastGestureScale = Number.isFinite(ge.scale) && ge.scale > 0 ? ge.scale : 1;
+    };
+
+    const onGestureChange = (e: Event) => {
+      e.preventDefault();
+      const ge = e as SafariGestureEvent;
+      if (!Number.isFinite(ge.scale) || ge.scale <= 0) return;
+      inNativeGesture = true;
+      lastGestureAt = performance.now();
+      const rawFactor = ge.scale / lastGestureScale;
+      lastGestureScale = ge.scale;
+      // Clamp per-event factor to guard against spurious spikes
+      const factor = Math.max(0.85, Math.min(1.18, rawFactor));
+      const rect = container.getBoundingClientRect();
+      const cx = Number.isFinite(ge.clientX) ? ge.clientX : rect.left + rect.width / 2;
+      const cy = Number.isFinite(ge.clientY) ? ge.clientY : rect.top + rect.height / 2;
+      scheduleZoom(factor, cx, cy);
+    };
+
+    const onGestureEnd = (e: Event) => {
+      e.preventDefault();
+      inNativeGesture = false;
+      lastGestureScale = 1;
+    };
+
+    const onWindowBlur = () => {
+      inNativeGesture = false;
+      lastGestureScale = 1;
+    };
+
+    container.addEventListener('wheel', onWheel, { passive: false });
+    container.addEventListener('gesturestart', onGestureStart, { passive: false });
+    container.addEventListener('gesturechange', onGestureChange, { passive: false });
+    container.addEventListener('gestureend', onGestureEnd, { passive: false });
+    window.addEventListener('blur', onWindowBlur);
+
+    return () => {
+      container.removeEventListener('wheel', onWheel);
+      container.removeEventListener('gesturestart', onGestureStart);
+      container.removeEventListener('gesturechange', onGestureChange);
+      container.removeEventListener('gestureend', onGestureEnd);
+      window.removeEventListener('blur', onWindowBlur);
+      if (rafId !== null) window.cancelAnimationFrame(rafId);
+    };
+  }, []);
+
   // Scroll to page when clicked from sidebar
   useEffect(() => {
     if (!scrollToPageTrigger) return;
@@ -125,18 +274,9 @@ export const DocumentViewer: React.FC<DocumentViewerProps> = ({
     return () => observer.disconnect();
   }, [pages, onActivePageVisible]);
 
-  // Ctrl/Cmd + Wheel zoom
-  const handleWheel = (e: React.WheelEvent<HTMLDivElement>) => {
-    if (!(e.ctrlKey || e.metaKey)) return;
-    e.preventDefault();
-    const factor = e.deltaY < 0 ? 1.1 : 0.9;
-    onChangeZoom(Math.max(0.25, Math.min(4, zoom * factor)), 'custom');
-  };
-
   return (
     <main
       ref={containerRef}
-      onWheel={handleWheel}
       className="flex-1 overflow-auto bg-zinc-200/80 px-6 py-4 dark:bg-zinc-950"
     >
       <div className="flex min-h-full flex-col items-center">
