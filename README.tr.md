@@ -1,4 +1,4 @@
-# Pagery (v1.1.1)
+# Pagery (v1.2.0)
 
 **Pagery**, **Tauri v2 (Rust)**, **React**, **TypeScript**, **Vite** ve **Tailwind CSS** ile geliştirilmiş açık kaynaklı, %100 yerel ve çevrimdışı çalışan masaüstü PDF düzenleyicisidir. Görüntüleme, düzenleme, imzalama, birleştirme ve dışa aktarma dahil tüm işlemler buluta yükleme veya telemetri olmadan tamamen cihazınızda çalışır.
 
@@ -18,8 +18,8 @@
   - Sayfa döndürme (`90° Sağa / Sola`), sayfa çoğaltma, silme, seçili sayfaları yeni PDF'e ayırma ve başka bir yerel PDF dosyasını ekleme/birleştirme.
 - **Düzenleme ve Açıklama Araçları**
   - **Seç (`V`)**: Yerleştirilen nesneleri seçme, taşıma, yeniden boyutlandırma, özelliklerini düzenleme veya silme (`Delete` / `Backspace`).
-  - **Metin Kutusu (`T`)**: Yerel **Noto Sans** yazı tipleriyle tam Türkçe/UTF-8 (`ğ ş ı İ ö ü ç`) desteği, boyut, kalınlık, renk, hizalama ve isteğe bağlı opak arka plan yaması.
-  - **Akıllı Metin Düzenle (`E`) — Beyazlat + Değiştir**: Mevcut PDF metnine tıklayarak konumunu ve yaklaşık yazı boyutunu algılar, sayfa tuvalinden yerel arka plan rengini örnekler, eski metni temizce kapatıp yerinde düzenlenebilir metin kutusu açar.
+  - **Metin Kutusu (`T`)**: Yerel **Noto Sans**, **Noto Serif** ve **Noto Sans Mono** yazı tipleriyle tam Türkçe/UTF-8 (`ğ ş ı İ ö ü ç`) desteği, yazı tipi ailesi, boyut, kalın, italik, renk, hizalama ve isteğe bağlı opak arka plan yaması.
+  - **Doğrudan PDF Metin Düzenleme (`E` veya `V` Modunda Çift Tıklama)**: Mevcut PDF metnine tıklayarak yazı tipi ailesini (Serif/Sans/Mono), kalın/italik stilini, boyutunu ve mürekkep rengini algılar, satır içinde kesintisiz düzenleme açar ve dışa aktarımda Rust (`lopdf`) ile PDF içerik akışını doğrudan günceller (taranmış/bileşik akışlarda yalnızca ilgili harf bölgesine hassas maske uygular).
   - **Vurgula (`H`) ve Şekiller (`R`)**: Yarı saydam vurgulayıcı, dikdörtgen, çizgi, ok ve opak kapatma/beyazlatma kutusu.
   - **Çizim (`P`) ve İmza (`S`)**: Akıcı serbest çizim kalemi ve yerel kalıcılığa sahip İmza Stüdyosu (fare/izleme dörtgeni ile çizim veya yerel PNG içe aktarma).
 - **Doğru Dışa Aktarım ve Sıkıştırma**
@@ -130,6 +130,14 @@ Pagery/
 │   │   └── fonts/
 │   │       ├── NotoSans-Regular.ttf
 │   │       ├── NotoSans-Bold.ttf
+│   │       ├── NotoSans-Italic.ttf
+│   │       ├── NotoSans-BoldItalic.ttf
+│   │       ├── NotoSerif-Regular.ttf
+│   │       ├── NotoSerif-Bold.ttf
+│   │       ├── NotoSerif-Italic.ttf
+│   │       ├── NotoSerif-BoldItalic.ttf
+│   │       ├── NotoSansMono-Regular.ttf
+│   │       ├── NotoSansMono-Bold.ttf
 │   │       └── OFL.txt
 │   ├── components/
 │   │   ├── AnnotationOverlay.tsx
@@ -175,6 +183,7 @@ Pagery/
         └── commands/
             ├── mod.rs
             ├── files.rs
+            ├── pdf_edit.rs
             ├── signatures.rs
             └── updater.rs
 ```

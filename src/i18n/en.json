@@ -24,7 +24,7 @@
   "tools": {
     "select": "Select",
     "text": "Text Box",
-    "smartText": "Smart Text Edit",
+    "smartText": "Edit PDF Text",
     "highlight": "Highlight",
     "rect": "Rectangle",
     "whiteout": "Whiteout",
@@ -58,13 +58,18 @@
     "opacity": "Opacity",
     "alignment": "Alignment",
     "bold": "Bold",
+    "italic": "Italic",
+    "fontFamily": "Font Family",
+    "fontSans": "Sans",
+    "fontSerif": "Serif",
+    "fontMono": "Mono",
     "backgroundPatch": "Opaque Background",
     "patchColor": "Patch Color",
     "textRotation": "Text Rotation",
     "shapeVariant": "Shape Type",
     "deleteObject": "Delete Object",
     "changeSignature": "Choose / Draw Signature",
-    "smartTextHint": "Click existing text on the page to sample its background and edit it in place.",
+    "smartTextHint": "Click any existing text on the page (or double-click in Select mode) to edit it directly in place.",
     "signatureHint": "Click anywhere on the page to place your active signature."
   },
   "welcome": {

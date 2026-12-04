@@ -1,6 +1,6 @@
 [package]
 name = "pagery"
-version = "1.1.1"
+version = "1.2.0"
 description = "Open-source, 100% local, offline desktop PDF editor"
 authors = ["DttHiper"]
 license = "MIT"
@@ -19,3 +19,4 @@ tauri-plugin-dialog = "2"
 tauri-plugin-fs = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+lopdf = "0.35"

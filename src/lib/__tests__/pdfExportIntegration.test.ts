@@ -15,6 +15,12 @@ const REGULAR_FONT = new Uint8Array(
 const BOLD_FONT = new Uint8Array(
   fs.readFileSync(path.join(FONTS_DIR, 'NotoSans-Bold.ttf')),
 );
+const SERIF_ITALIC_FONT = new Uint8Array(
+  fs.readFileSync(path.join(FONTS_DIR, 'NotoSerif-Italic.ttf')),
+);
+const MONO_BOLD_FONT = new Uint8Array(
+  fs.readFileSync(path.join(FONTS_DIR, 'NotoSansMono-Bold.ttf')),
+);
 
 // 1x1 valid RGBA PNG base64 for signature embedding tests
 const TINY_PNG_DATA_URL =
@@ -267,7 +273,18 @@ describe('pdfExporter integration with synthetic PDFs', () => {
       sources: { 's-rot': source },
       pages,
       annotationsByPage,
-      fontBytes: { regular: REGULAR_FONT, bold: BOLD_FONT },
+      fontBytes: {
+        regular: REGULAR_FONT,
+        bold: BOLD_FONT,
+        variants: {
+          'serif-italic': SERIF_ITALIC_FONT,
+          'mono-bold': MONO_BOLD_FONT,
+        },
+      },
+      stripTextRegions: async (bytes, targets) => ({
+        bytes,
+        strippedIds: targets.map((t) => t.id),
+      }),
     });
 
     const exportedProxy = await pdfjs.getDocument({ data: exportedBytes.slice(), verbosity: 0 }).promise;

@@ -24,7 +24,7 @@
   "tools": {
     "select": "Seç",
     "text": "Metin Kutusu",
-    "smartText": "Akıllı Metin Düzenle",
+    "smartText": "PDF Metnini Düzenle",
     "highlight": "Vurgula",
     "rect": "Dikdörtgen",
     "whiteout": "Beyazlat / Kapat",
@@ -58,13 +58,18 @@
     "opacity": "Opaklık",
     "alignment": "Hizalama",
     "bold": "Kalın",
+    "italic": "İtalik",
+    "fontFamily": "Yazı Tipi",
+    "fontSans": "Sans",
+    "fontSerif": "Serif",
+    "fontMono": "Mono",
     "backgroundPatch": "Opak Arka Plan",
     "patchColor": "Kapatma Rengi",
     "textRotation": "Metin Yönü",
     "shapeVariant": "Şekil Türü",
     "deleteObject": "Nesneyi Sil",
     "changeSignature": "İmza Seç / Çiz",
-    "smartTextHint": "Arka plan rengini algılayıp yerinde düzenlemek için sayfadaki mevcut metne tıklayın.",
+    "smartTextHint": "Doğrudan yerinde düzenlemek için sayfadaki herhangi bir metne tıklayın (veya Seç modunda çift tıklayın).",
     "signatureHint": "Etkin imzanızı yerleştirmek için sayfada herhangi bir yere tıklayın."
   },
   "welcome": {

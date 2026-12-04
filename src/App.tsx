@@ -52,9 +52,11 @@ import type {
 
 const DEFAULT_TOOL_SETTINGS: ToolDefaults = {
   fontSize: 14,
+  fontFamily: 'sans',
   textColor: '#111827',
   textAlign: 'left',
   textBold: false,
+  textItalic: false,
   highlightColor: '#fde047',
   highlightOpacity: 0.35,
   strokeColor: '#ef4444',
@@ -441,37 +443,52 @@ const PageryWorkspace: React.FC = () => {
                 ctx.stroke();
               } else if (ann.type === 'text') {
                 ctx.globalAlpha = 1;
+                if (ann.originalSpan) {
+                  const vr = ann.originalSpan.visualRect;
+                  ctx.fillStyle = ann.originalSpan.maskColor;
+                  ctx.fillRect(vr.x - 0.5, vr.y - 0.5, vr.width + 1, vr.height + 1);
+                }
                 if (ann.backgroundColor && ann.backgroundColor !== 'transparent') {
                   ctx.fillStyle = ann.backgroundColor;
                   ctx.fillRect(ann.x, ann.y, ann.width, ann.height);
                 }
-                const textRot = ann.textRotation ?? 0;
-                const isVertical = textRot === 90 || textRot === 270;
-                const localW = isVertical ? ann.height : ann.width;
-                const localH = isVertical ? ann.width : ann.height;
-                ctx.save();
-                ctx.translate(ann.x + ann.width / 2, ann.y + ann.height / 2);
-                ctx.rotate((textRot * Math.PI) / 180);
-                ctx.translate(-localW / 2, -localH / 2);
-                ctx.fillStyle = ann.color;
-                ctx.font = `${ann.bold ? 'bold ' : ''}${ann.fontSize}px "Noto Sans", sans-serif`;
-                const lines = ann.text.split('\n');
-                lines.forEach((line, idx) => {
-                  const lw = ctx.measureText(line).width;
-                  let lx = 3;
-                  if (ann.align === 'center') {
-                    lx = Math.max(3, (localW - lw) / 2);
-                  } else if (ann.align === 'right') {
-                    lx = Math.max(3, localW - 3 - lw);
-                  }
-                  ctx.fillText(
-                    line,
-                    lx,
-                    2 + ann.fontSize * 0.88 + idx * ann.fontSize * 1.25,
-                    Math.max(12, localW - 6),
-                  );
-                });
-                ctx.restore();
+                if (ann.text.trim() !== '') {
+                  const textRot = ann.textRotation ?? 0;
+                  const isVertical = textRot === 90 || textRot === 270;
+                  const localW = isVertical ? ann.height : ann.width;
+                  const localH = isVertical ? ann.width : ann.height;
+                  const fam =
+                    ann.fontFamily === 'serif'
+                      ? '"Noto Serif", Georgia, serif'
+                      : ann.fontFamily === 'mono'
+                        ? '"Noto Sans Mono", monospace'
+                        : '"Noto Sans", sans-serif';
+                  const padX = ann.originalSpan ? 1 : 3;
+                  const padY = ann.originalSpan ? 1 : 2;
+                  ctx.save();
+                  ctx.translate(ann.x + ann.width / 2, ann.y + ann.height / 2);
+                  ctx.rotate((textRot * Math.PI) / 180);
+                  ctx.translate(-localW / 2, -localH / 2);
+                  ctx.fillStyle = ann.color;
+                  ctx.font = `${ann.italic ? 'italic ' : ''}${ann.bold ? 'bold ' : ''}${ann.fontSize}px ${fam}`;
+                  const lines = ann.text.split('\n');
+                  lines.forEach((line, idx) => {
+                    const lw = ctx.measureText(line).width;
+                    let lx = padX;
+                    if (ann.align === 'center') {
+                      lx = Math.max(padX, (localW - lw) / 2);
+                    } else if (ann.align === 'right') {
+                      lx = Math.max(padX, localW - padX - lw);
+                    }
+                    ctx.fillText(
+                      line,
+                      lx,
+                      padY + ann.fontSize * 0.88 + idx * ann.fontSize * 1.25,
+                      Math.max(12, localW - padX * 2),
+                    );
+                  });
+                  ctx.restore();
+                }
               } else if (ann.type === 'signature') {
                 const img = new Image();
                 await new Promise<void>((resolve) => {

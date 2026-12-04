@@ -35,6 +35,15 @@ export type ToolType =
   | 'signature';
 
 export type TextAlign = 'left' | 'center' | 'right';
+export type FontFamily = 'sans' | 'serif' | 'mono';
+
+export interface OriginalPdfTextSpan {
+  pdfRect: PdfBox;
+  visualRect: PdfBox;
+  rawOrigins: Array<{ x: number; y: number }>;
+  maskColor: string;
+  originalText: string;
+}
 
 export interface BaseAnnotation {
   id: string;
@@ -50,11 +59,14 @@ export interface TextAnnotation extends BaseAnnotation {
   height: number;
   text: string;
   fontSize: number;
+  fontFamily?: FontFamily;
   color: string;
   align: TextAlign;
   bold: boolean;
+  italic?: boolean;
   backgroundColor?: string;
   textRotation?: Rotation;
+  originalSpan?: OriginalPdfTextSpan;
 }
 
 export interface RectLikeAnnotation extends BaseAnnotation {
@@ -124,9 +136,11 @@ export interface DocumentSnapshot {
 
 export interface ToolDefaults {
   fontSize: number;
+  fontFamily: FontFamily;
   textColor: string;
   textAlign: TextAlign;
   textBold: boolean;
+  textItalic: boolean;
   highlightColor: string;
   highlightOpacity: number;
   strokeColor: string;
@@ -147,6 +161,11 @@ export interface TextSpanBox {
   height: number;
   fontSize: number;
   textRotation: Rotation;
+  fontFamily: FontFamily;
+  bold: boolean;
+  italic: boolean;
+  pdfRect: PdfBox;
+  rawOrigins: Array<{ x: number; y: number }>;
 }
 
 export type ShapeVariant = 'rect' | 'line' | 'arrow' | 'whiteout';

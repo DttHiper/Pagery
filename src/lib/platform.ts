@@ -1,6 +1,34 @@
 import { invoke } from '@tauri-apps/api/core';
 import { open, save } from '@tauri-apps/plugin-dialog';
-import type { SavedSignature } from '../types/pdf';
+import type { PdfBox, SavedSignature } from '../types/pdf';
+
+export interface TextStripTarget {
+  id: string;
+  pageIndex: number;
+  pdfRect: PdfBox;
+  rawOrigins: Array<{ x: number; y: number }>;
+  fontSize: number;
+}
+
+export async function stripPdfTextRegions(
+  pdfBytes: Uint8Array,
+  targets: TextStripTarget[],
+): Promise<{ bytes: Uint8Array; strippedIds: string[] }> {
+  if (!isTauriEnv() || targets.length === 0) {
+    return { bytes: pdfBytes, strippedIds: [] };
+  }
+  const result = await invoke<{ bytes: number[]; strippedIds: string[] }>(
+    'strip_pdf_text_regions',
+    {
+      pdfBytes: Array.from(pdfBytes),
+      targets,
+    },
+  );
+  return {
+    bytes: new Uint8Array(result.bytes),
+    strippedIds: result.strippedIds,
+  };
+}
 
 const SIG_STORAGE_KEY = 'pagery.signatures.v1';
 

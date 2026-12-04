@@ -1,4 +1,4 @@
-# Pagery (v1.1.1)
+# Pagery (v1.2.0)
 
 **Pagery** is an open-source, 100% local, offline desktop PDF editor built with **Tauri v2 (Rust)**, **React**, **TypeScript**, **Vite**, and **Tailwind CSS**. Every PDF operation — viewing, editing, signing, merging, and exporting — executes completely offline on your machine with zero cloud uploads and zero telemetry.
 
@@ -18,8 +18,8 @@
   - Rotate pages (`90° CW` / `90° CCW`), duplicate pages, delete pages, extract selected pages to a new PDF, and merge/insert another local PDF.
 - **Editing & Annotation Tools**
   - **Select (`V`)**: Select, drag, resize, edit properties, or delete (`Delete` / `Backspace`) placed objects.
-  - **Text Box (`T`)**: Add UTF-8 text (including Turkish characters `ğ ş ı İ ö ü ç`) using bundled **Noto Sans** fonts, with configurable size, bold, color, alignment, and optional opaque background patch.
-  - **Smart Text Edit (`E`) — Whiteout + Replace**: Click existing PDF text to detect its bounding box and approximate font size, sample the local canvas background color, cover the original text cleanly, and edit in place.
+  - **Text Box (`T`)**: Add UTF-8 text (including Turkish characters `ğ ş ı İ ö ü ç`) using bundled **Noto Sans**, **Noto Serif**, and **Noto Sans Mono** fonts, with configurable family, size, bold, italic, color, alignment, and optional opaque background patch.
+  - **Direct PDF Text Edit (`E` or Double-Click in `V`)**: Click existing PDF text (or double-click in Select mode) to detect its font family (Serif/Sans/Mono), bold/italic style, size, and ink color, edit seamlessly inline, and rewrite the PDF content stream directly via Rust (`lopdf`) on export with zero whiteout artifacts (falling back to tight glyph masking on scanned/composite streams).
   - **Highlight (`H`) & Shapes (`R`)**: Semi-transparent highlighter, rectangle, line, arrow, and solid whiteout/redact box.
   - **Draw (`P`) & Signature (`S`)**: Smooth freehand pen tool and Signature Studio (draw with mouse/trackpad or import a local PNG) with local persistence across documents.
 - **Accurate Export & Compression**
@@ -130,6 +130,14 @@ Pagery/
 │   │   └── fonts/
 │   │       ├── NotoSans-Regular.ttf
 │   │       ├── NotoSans-Bold.ttf
+│   │       ├── NotoSans-Italic.ttf
+│   │       ├── NotoSans-BoldItalic.ttf
+│   │       ├── NotoSerif-Regular.ttf
+│   │       ├── NotoSerif-Bold.ttf
+│   │       ├── NotoSerif-Italic.ttf
+│   │       ├── NotoSerif-BoldItalic.ttf
+│   │       ├── NotoSansMono-Regular.ttf
+│   │       ├── NotoSansMono-Bold.ttf
 │   │       └── OFL.txt
 │   ├── components/
 │   │   ├── AnnotationOverlay.tsx
@@ -175,6 +183,7 @@ Pagery/
         └── commands/
             ├── mod.rs
             ├── files.rs
+            ├── pdf_edit.rs
             ├── signatures.rs
             └── updater.rs
 ```

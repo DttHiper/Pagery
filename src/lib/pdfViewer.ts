@@ -6,7 +6,7 @@ import {
   type PDFPageProxy,
 } from 'pdfjs-dist';
 import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
-import type { PdfBox, Rotation, TextSpanBox } from '../types/pdf';
+import type { FontFamily, PdfBox, Rotation, TextSpanBox } from '../types/pdf';
 import { normalizeRotation } from './pdfCoordinates';
 
 GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
@@ -102,6 +102,34 @@ export interface RawTextContentItem {
   transform: number[];
   width: number;
   height: number;
+  fontName?: string;
+}
+
+export function detectFontStyle(
+  fontName: string,
+  styleFontFamily?: string,
+  loadedFontName?: string,
+): { fontFamily: FontFamily; bold: boolean; italic: boolean } {
+  const combined = `${fontName} ${styleFontFamily ?? ''} ${loadedFontName ?? ''}`.toLowerCase();
+
+  let fontFamily: FontFamily = 'sans';
+  if (
+    /mono|courier|consolas|menlo|fira\s?code|jetbrains|cmtt|inconsolata|dejavu\s?sans\s?mono/.test(
+      combined,
+    )
+  ) {
+    fontFamily = 'mono';
+  } else if (
+    /times|(?<!sans-)serif|georgia|garamond|cambria|palatino|cmr|cmmi|cmbx|cmti|cmsy|lmroman|nimbus\s?rom|minion|charter|bookman|century/.test(
+      combined,
+    )
+  ) {
+    fontFamily = 'serif';
+  }
+
+  const bold = /bold|black|heavy|semibold|demi|cmbx|700|800|900/.test(combined);
+  const italic = /italic|oblique|slant|cmmi|cmti|cmsl/.test(combined);
+  return { fontFamily, bold, italic };
 }
 
 function quantizeAngleToRotation(rad: number): Rotation {
@@ -118,6 +146,8 @@ function quantizeAngleToRotation(rad: number): Rotation {
 export function buildSmartTextSpans(
   items: ReadonlyArray<RawTextContentItem>,
   viewportTransform: number[],
+  styles?: Record<string, { fontFamily?: string }>,
+  resolvedFontNames?: Record<string, string>,
 ): TextSpanBox[] {
   interface OrientedRun {
     text: string;
@@ -127,6 +157,11 @@ export function buildSmartTextSpans(
     height: number;
     fontSize: number;
     textRotation: Rotation;
+    fontFamily: FontFamily;
+    bold: boolean;
+    italic: boolean;
+    pdfRect: PdfBox;
+    rawOrigin: { x: number; y: number };
     alongStart: number;
     alongEnd: number;
     perpBaseline: number;
@@ -175,6 +210,34 @@ export function buildSmartTextSpans(
     const alongEnd = alongStart + advance;
     const perpBaseline = ox * vx + oy * vy;
 
+    const fontKey = item.fontName ?? '';
+    const fontStyle = detectFontStyle(
+      fontKey,
+      styles?.[fontKey]?.fontFamily,
+      resolvedFontNames?.[fontKey],
+    );
+
+    const rawX = item.transform[4] ?? 0;
+    const rawY = item.transform[5] ?? 0;
+    const rawLenX = Math.hypot(item.transform[0] ?? 1, item.transform[1] ?? 0);
+    const rawLenY = Math.hypot(item.transform[2] ?? 0, item.transform[3] ?? 1);
+    const rux = rawLenX > 1e-6 ? (item.transform[0] ?? 1) / rawLenX : 1;
+    const ruy = rawLenX > 1e-6 ? (item.transform[1] ?? 0) / rawLenX : 0;
+    const rvx = rawLenY > 1e-6 ? (item.transform[2] ?? 0) / rawLenY : -ruy;
+    const rvy = rawLenY > 1e-6 ? (item.transform[3] ?? 1) / rawLenY : rux;
+    const rc1x = rawX - descent * rvx;
+    const rc1y = rawY - descent * rvy;
+    const rc2x = rawX + ascent * rvx;
+    const rc2y = rawY + ascent * rvy;
+    const rc3x = rc2x + advance * rux;
+    const rc3y = rc2y + advance * ruy;
+    const rc4x = rc1x + advance * rux;
+    const rc4y = rc1y + advance * ruy;
+    const pMinX = Math.min(rc1x, rc2x, rc3x, rc4x);
+    const pMaxX = Math.max(rc1x, rc2x, rc3x, rc4x);
+    const pMinY = Math.min(rc1y, rc2y, rc3y, rc4y);
+    const pMaxY = Math.max(rc1y, rc2y, rc3y, rc4y);
+
     runs.push({
       text: item.str,
       x: minX,
@@ -183,6 +246,14 @@ export function buildSmartTextSpans(
       height: Math.max(4, maxY - minY),
       fontSize,
       textRotation,
+      ...fontStyle,
+      pdfRect: {
+        x: pMinX,
+        y: pMinY,
+        width: Math.max(4, pMaxX - pMinX),
+        height: Math.max(4, pMaxY - pMinY),
+      },
+      rawOrigin: { x: rawX, y: rawY },
       alongStart,
       alongEnd,
       perpBaseline,
@@ -207,13 +278,19 @@ export function buildSmartTextSpans(
 
   for (const run of runs) {
     const prev = merged[merged.length - 1];
-    if (prev && prev.textRotation === run.textRotation) {
+    if (
+      prev &&
+      prev.textRotation === run.textRotation &&
+      prev.fontFamily === run.fontFamily &&
+      prev.bold === run.bold &&
+      prev.italic === run.italic
+    ) {
       const sameLine =
         Math.abs(prev.perpBaseline - run.perpBaseline) <=
         Math.max(3, prev.fontSize * 0.3);
       const gap = run.alongStart - prev.alongEnd;
       const similarSize = Math.abs(prev.fontSize - run.fontSize) <= 2.5;
-      if (sameLine && similarSize && gap >= -4 && gap <= run.fontSize * 0.9) {
+      if (sameLine && similarSize && gap >= -4 && gap <= run.fontSize * 0.65) {
         const spacer =
           gap > run.fontSize * 0.18 &&
           !prev.text.endsWith(' ') &&
@@ -227,6 +304,21 @@ export function buildSmartTextSpans(
         prev.y = Math.min(prev.y, run.y);
         prev.width = newRight - prev.x;
         prev.height = newBottom - prev.y;
+
+        const pRight = Math.max(
+          prev.pdfRect.x + prev.pdfRect.width,
+          run.pdfRect.x + run.pdfRect.width,
+        );
+        const pTop = Math.max(
+          prev.pdfRect.y + prev.pdfRect.height,
+          run.pdfRect.y + run.pdfRect.height,
+        );
+        prev.pdfRect.x = Math.min(prev.pdfRect.x, run.pdfRect.x);
+        prev.pdfRect.y = Math.min(prev.pdfRect.y, run.pdfRect.y);
+        prev.pdfRect.width = pRight - prev.pdfRect.x;
+        prev.pdfRect.height = pTop - prev.pdfRect.y;
+        prev.rawOrigins.push(run.rawOrigin);
+
         prev.alongEnd = Math.max(prev.alongEnd, run.alongEnd);
         continue;
       }
@@ -241,6 +333,11 @@ export function buildSmartTextSpans(
       height: run.height,
       fontSize: Math.round(run.fontSize * 10) / 10,
       textRotation: run.textRotation,
+      fontFamily: run.fontFamily,
+      bold: run.bold,
+      italic: run.italic,
+      pdfRect: { ...run.pdfRect },
+      rawOrigins: [run.rawOrigin],
       alongEnd: run.alongEnd,
       perpBaseline: run.perpBaseline,
     });
@@ -260,17 +357,36 @@ export async function extractSmartTextSpans(
   const viewport = page.getViewport({ scale: 1, rotation });
   const textContent = await page.getTextContent();
   const rawItems: RawTextContentItem[] = [];
+  const resolvedFontNames: Record<string, string> = {};
+
   for (const item of textContent.items) {
     if ('str' in item) {
+      const fontName = item.fontName;
+      if (fontName && !(fontName in resolvedFontNames)) {
+        try {
+          if (page.commonObjs.has(fontName)) {
+            const obj = page.commonObjs.get(fontName) as { name?: string } | null;
+            if (obj?.name) resolvedFontNames[fontName] = obj.name;
+          }
+        } catch {
+          // ignore unresolved font objects
+        }
+      }
       rawItems.push({
         str: item.str,
         transform: item.transform,
         width: item.width,
         height: item.height,
+        fontName,
       });
     }
   }
-  return buildSmartTextSpans(rawItems, viewport.transform);
+  return buildSmartTextSpans(
+    rawItems,
+    viewport.transform,
+    textContent.styles as Record<string, { fontFamily?: string }> | undefined,
+    resolvedFontNames,
+  );
 }
 
 /**
@@ -327,4 +443,57 @@ export function sampleCanvasBackgroundColor(
   };
   const toHex = (n: number) => n.toString(16).padStart(2, '0');
   return `#${toHex(median(rs))}${toHex(median(gs))}${toHex(median(bs))}`;
+}
+
+/**
+ * Samples pixels inside a detected text span on the rendered PDF canvas to
+ * determine the dominant ink color relative to the background color.
+ */
+export function sampleCanvasTextColor(
+  canvas: HTMLCanvasElement,
+  rectInCssPx: { x: number; y: number; width: number; height: number },
+  bgHex: string,
+  dpr: number,
+): string {
+  const ctx = canvas.getContext('2d', { willReadFrequently: true });
+  if (!ctx) return '#111827';
+
+  const bgClean = bgHex.replace('#', '');
+  const bgR = parseInt(bgClean.slice(0, 2), 16) || 255;
+  const bgG = parseInt(bgClean.slice(2, 4), 16) || 255;
+  const bgB = parseInt(bgClean.slice(4, 6), 16) || 255;
+
+  const x0 = Math.max(0, Math.round(rectInCssPx.x * dpr));
+  const y0 = Math.max(0, Math.round(rectInCssPx.y * dpr));
+  const x1 = Math.min(canvas.width - 1, Math.round((rectInCssPx.x + rectInCssPx.width) * dpr));
+  const y1 = Math.min(canvas.height - 1, Math.round((rectInCssPx.y + rectInCssPx.height) * dpr));
+  const w = x1 - x0;
+  const h = y1 - y0;
+  if (w <= 0 || h <= 0) return '#111827';
+
+  const data = ctx.getImageData(x0, y0, w, h).data;
+  const step = Math.max(1, Math.floor((w * h) / 400));
+  const candidates: Array<{ dist: number; r: number; g: number; b: number }> = [];
+
+  for (let idx = 0; idx < w * h; idx += step) {
+    const off = idx * 4;
+    if (data[off + 3] < 120) continue;
+    const r = data[off];
+    const g = data[off + 1];
+    const b = data[off + 2];
+    const dist = Math.abs(r - bgR) + Math.abs(g - bgG) + Math.abs(b - bgB);
+    if (dist > 60) {
+      candidates.push({ dist, r, g, b });
+    }
+  }
+
+  if (candidates.length === 0) return '#111827';
+  candidates.sort((a, b) => b.dist - a.dist);
+  const top = candidates.slice(0, Math.max(1, Math.ceil(candidates.length * 0.35)));
+  const median = (arr: number[]) => {
+    const s = [...arr].sort((a, b) => a - b);
+    return s[Math.floor(s.length / 2)];
+  };
+  const toHex = (n: number) => n.toString(16).padStart(2, '0');
+  return `#${toHex(median(top.map((c) => c.r)))}${toHex(median(top.map((c) => c.g)))}${toHex(median(top.map((c) => c.b)))}`;
 }

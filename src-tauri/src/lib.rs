@@ -1,6 +1,7 @@
 mod commands;
 
 use commands::files::{get_file_metadata, read_pdf_file, write_pdf_file};
+use commands::pdf_edit::strip_pdf_text_regions;
 use commands::signatures::{delete_signature, list_signatures, save_signature};
 use commands::updater::{check_for_updates, open_release_url};
 use tauri::menu::{MenuBuilder, MenuItemBuilder, PredefinedMenuItem, SubmenuBuilder};
@@ -88,7 +89,8 @@ pub fn run() {
             save_signature,
             delete_signature,
             check_for_updates,
-            open_release_url
+            open_release_url,
+            strip_pdf_text_regions
         ])
         .run(tauri::generate_context!())
         .expect("error while running Pagery");

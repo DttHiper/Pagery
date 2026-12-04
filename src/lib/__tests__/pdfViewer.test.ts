@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { buildSmartTextSpans, enforceSmoothCanvasContext } from '../pdfViewer';
+import {
+  buildSmartTextSpans,
+  detectFontStyle,
+  enforceSmoothCanvasContext,
+} from '../pdfViewer';
 
 describe('enforceSmoothCanvasContext', () => {
   it('enables high-quality smoothing and ignores PDF.js attempts to disable it', () => {
@@ -96,6 +100,32 @@ describe('buildSmartTextSpans', () => {
       } else {
         expect(span.height).toBeGreaterThan(span.width);
       }
+      expect(span.rawOrigins).toHaveLength(2);
+      expect(span.rawOrigins[0]).toEqual({ x: 60, y: 700 });
+      expect(span.pdfRect.width).toBeGreaterThan(80);
     }
+  });
+
+  it('detects Serif, Sans, Mono, Bold, and Italic font styles accurately', () => {
+    expect(detectFontStyle('g_d0_f1', 'serif', 'TimesNewRomanPS-BoldItalicMT')).toEqual({
+      fontFamily: 'serif',
+      bold: true,
+      italic: true,
+    });
+    expect(detectFontStyle('F2', 'monospace', 'CourierNewPSMT')).toEqual({
+      fontFamily: 'mono',
+      bold: false,
+      italic: false,
+    });
+    expect(detectFontStyle('CMMI10')).toEqual({
+      fontFamily: 'serif',
+      bold: false,
+      italic: true,
+    });
+    expect(detectFontStyle('Helvetica-Bold', 'sans-serif')).toEqual({
+      fontFamily: 'sans',
+      bold: true,
+      italic: false,
+    });
   });
 });

@@ -4,12 +4,14 @@ import {
   AlignLeft,
   AlignRight,
   Bold,
+  Italic,
   PenLine,
   Trash2,
 } from 'lucide-react';
 import { useI18n } from '../i18n';
 import type {
   Annotation,
+  FontFamily,
   Rotation,
   ShapeVariant,
   TextAlign,
@@ -51,19 +53,49 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
 
   const renderTextControls = (
     fontSize: number,
+    fontFamily: FontFamily,
     color: string,
     align: TextAlign,
     bold: boolean,
+    italic: boolean,
     backgroundColor: string | undefined,
     onChange: (patch: {
       fontSize?: number;
+      fontFamily?: FontFamily;
       color?: string;
       align?: TextAlign;
       bold?: boolean;
+      italic?: boolean;
       backgroundColor?: string | undefined;
     }) => void,
   ) => (
     <div className="space-y-3">
+      <div>
+        <label className={labelCls}>{t('properties.fontFamily')}</label>
+        <div className="grid grid-cols-3 gap-1">
+          {(['sans', 'serif', 'mono'] as FontFamily[]).map((fam) => (
+            <button
+              key={fam}
+              type="button"
+              onClick={() => onChange({ fontFamily: fam })}
+              className={`rounded border py-1 text-[11px] font-medium ${
+                fontFamily === fam
+                  ? 'border-indigo-500 bg-indigo-500/15 text-indigo-600 dark:text-indigo-300'
+                  : 'border-zinc-300 text-zinc-600 dark:border-zinc-700 dark:text-zinc-400'
+              }`}
+            >
+              {t(
+                fam === 'sans'
+                  ? 'properties.fontSans'
+                  : fam === 'serif'
+                    ? 'properties.fontSerif'
+                    : 'properties.fontMono',
+              )}
+            </button>
+          ))}
+        </div>
+      </div>
+
       <div>
         <label className={labelCls}>{t('properties.fontSize')}</label>
         <div className="flex items-center gap-2">
@@ -81,14 +113,14 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
         </div>
       </div>
 
-      <div className="flex items-center justify-between gap-2">
+      <div className="flex items-center justify-between gap-1.5">
         <div>
           <label className={labelCls}>{t('properties.color')}</label>
           <input
             type="color"
             value={color}
             onChange={(e) => onChange({ color: e.target.value })}
-            className="h-7 w-12 cursor-pointer rounded border border-zinc-300 bg-transparent dark:border-zinc-700"
+            className="h-7 w-10 cursor-pointer rounded border border-zinc-300 bg-transparent dark:border-zinc-700"
           />
         </div>
 
@@ -97,13 +129,28 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
           <button
             type="button"
             onClick={() => onChange({ bold: !bold })}
-            className={`inline-flex h-7 w-8 items-center justify-center rounded border text-xs ${
+            className={`inline-flex h-7 w-7 items-center justify-center rounded border text-xs ${
               bold
                 ? 'border-indigo-500 bg-indigo-600 text-white'
                 : 'border-zinc-300 text-zinc-700 dark:border-zinc-700 dark:text-zinc-300'
             }`}
           >
             <Bold className="h-3.5 w-3.5" />
+          </button>
+        </div>
+
+        <div>
+          <label className={labelCls}>{t('properties.italic')}</label>
+          <button
+            type="button"
+            onClick={() => onChange({ italic: !italic })}
+            className={`inline-flex h-7 w-7 items-center justify-center rounded border text-xs ${
+              italic
+                ? 'border-indigo-500 bg-indigo-600 text-white'
+                : 'border-zinc-300 text-zinc-700 dark:border-zinc-700 dark:text-zinc-300'
+            }`}
+          >
+            <Italic className="h-3.5 w-3.5" />
           </button>
         </div>
 
@@ -222,9 +269,11 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
         {selectedAnnotation?.type === 'text' &&
           renderTextControls(
             selectedAnnotation.fontSize,
+            selectedAnnotation.fontFamily ?? 'sans',
             selectedAnnotation.color,
             selectedAnnotation.align,
             selectedAnnotation.bold,
+            selectedAnnotation.italic ?? false,
             selectedAnnotation.backgroundColor,
             (patch) => onUpdateSelected(patch),
           )}
@@ -232,16 +281,20 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
         {!selectedAnnotation && activeTool === 'text' &&
           renderTextControls(
             defaults.fontSize,
+            defaults.fontFamily,
             defaults.textColor,
             defaults.textAlign,
             defaults.textBold,
+            defaults.textItalic,
             undefined,
             (patch) =>
               onChangeDefaults({
                 ...(patch.fontSize !== undefined ? { fontSize: patch.fontSize } : {}),
+                ...(patch.fontFamily !== undefined ? { fontFamily: patch.fontFamily } : {}),
                 ...(patch.color !== undefined ? { textColor: patch.color } : {}),
                 ...(patch.align !== undefined ? { textAlign: patch.align } : {}),
                 ...(patch.bold !== undefined ? { textBold: patch.bold } : {}),
+                ...(patch.italic !== undefined ? { textItalic: patch.italic } : {}),
               }),
           )}
 
