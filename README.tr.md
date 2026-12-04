@@ -1,0 +1,180 @@
+# Pagery (v0.1.0)
+
+**Pagery**, **Tauri v2 (Rust)**, **React**, **TypeScript**, **Vite** ve **Tailwind CSS** ile geliştirilmiş açık kaynaklı, %100 yerel ve çevrimdışı çalışan masaüstü PDF düzenleyicisidir. Görüntüleme, düzenleme, imzalama, birleştirme ve dışa aktarma dahil tüm işlemler buluta yükleme veya telemetri olmadan tamamen cihazınızda çalışır.
+
+[English Documentation (README.md)](./README.md)
+
+---
+
+## Özellikler
+
+- **Yüksek DPI Görüntüleyici ve Gezinme**
+  - Yerel dosya seçici (`Ctrl/Cmd+O`) veya pencereye sürükle-bırak ile PDF açma.
+  - Yerel olarak paketlenmiş `pdfjs-dist` worker ile `devicePixelRatio` destekli net sayfa çizimi.
+  - Yakınlaştırma kontrolleri (`-`, `+`, Genişliğe Sığdır, Sayfaya Sığdır, `Ctrl/Cmd + Tekerlek`), akıcı kaydırma, sayfa sayacı ve daraltılabilir sol küçük resim paneli.
+  - Parola korumalı veya bozuk PDF dosyaları için çökmeden, yerelleştirilmiş hata yönetimi.
+- **Sayfa Yönetimi (`pdf-lib`)**
+  - Küçük resim kenar çubuğunda sürükle-bırak ile sayfa sıralama.
+  - Sayfa döndürme (`90° Sağa / Sola`), sayfa çoğaltma, silme, seçili sayfaları yeni PDF'e ayırma ve başka bir yerel PDF dosyasını ekleme/birleştirme.
+- **Düzenleme ve Açıklama Araçları**
+  - **Seç (`V`)**: Yerleştirilen nesneleri seçme, taşıma, yeniden boyutlandırma, özelliklerini düzenleme veya silme (`Delete` / `Backspace`).
+  - **Metin Kutusu (`T`)**: Yerel **Noto Sans** yazı tipleriyle tam Türkçe/UTF-8 (`ğ ş ı İ ö ü ç`) desteği, boyut, kalınlık, renk, hizalama ve isteğe bağlı opak arka plan yaması.
+  - **Akıllı Metin Düzenle (`E`) — Beyazlat + Değiştir**: Mevcut PDF metnine tıklayarak konumunu ve yaklaşık yazı boyutunu algılar, sayfa tuvalinden yerel arka plan rengini örnekler, eski metni temizce kapatıp yerinde düzenlenebilir metin kutusu açar.
+  - **Vurgula (`H`) ve Şekiller (`R`)**: Yarı saydam vurgulayıcı, dikdörtgen, çizgi, ok ve opak kapatma/beyazlatma kutusu.
+  - **Çizim (`P`) ve İmza (`S`)**: Akıcı serbest çizim kalemi ve yerel kalıcılığa sahip İmza Stüdyosu (fare/izleme dörtgeni ile çizim veya yerel PNG içe aktarma).
+- **Doğru Dışa Aktarım ve Sıkıştırma**
+  - **Tahribatsız düzenleme ve Geri Al / Yinele**: `Ctrl/Cmd+Z` ve `Ctrl/Cmd+Shift+Z` geçmişi; değişiklikler yalnızca Kaydet/Dışa Aktar (`Ctrl/Cmd+S` / `Ctrl/Cmd+Shift+S`) sırasında PDF'e işlenir.
+  - **Döndürme ve CropBox uyumlu dışa aktarım**: `0°`, `90°`, `180°` ve `270°` döndürülmüş sayfalar ile sıfırdan farklı CropBox kaymaları için hassas koordinat dönüşümü.
+  - **Sıkıştırarak Dışa Aktar**: Büyük taranmış PDF dosyalarını küçültmek için yerel kalite kaydırıcılı JPEG sıkıştırmalı dışa aktarım.
+- **Arayüz ve Dil Desteği**
+  - Varsayılan Koyu Tema ve Açık Tema geçişi sunan minimalist stüdyo arayüzü.
+  - Üst çubuktan anında **İngilizce (`en`)** ve **Türkçe (`tr`)** dil değişimi.
+
+---
+
+## Klavye Kısayolları
+
+| Kısayol | İşlem |
+| --- | --- |
+| `Ctrl/Cmd + O` | PDF Aç |
+| `Ctrl/Cmd + S` | PDF Kaydet |
+| `Ctrl/Cmd + Shift + S` | Farklı Kaydet |
+| `Ctrl/Cmd + Z` | Geri Al |
+| `Ctrl/Cmd + Shift + Z` | Yinele |
+| `Ctrl/Cmd + Tekerlek` | Yakınlaştır / Uzaklaştır |
+| `V` | Seç aracı |
+| `T` | Metin Kutusu aracı |
+| `E` | Akıllı Metin Düzenle aracı |
+| `H` | Vurgulama aracı |
+| `R` | Etkin Şekil aracı (Dikdörtgen / Çizgi / Ok / Beyazlat) |
+| `P` | Serbest Çizim aracı |
+| `S` | İmza aracı |
+| `Delete` / `Backspace` | Seçili nesneyi sil |
+| `Esc` | Seçimi temizle ve Seç aracına dön |
+
+---
+
+## Teknoloji Yığını
+
+- **Masaüstü Kabuğu**: Tauri v2 (Rust), `@tauri-apps/plugin-dialog` ve `@tauri-apps/plugin-fs`
+- **Ön Yüz**: React 19, TypeScript, Vite, Tailwind CSS v4, `lucide-react`
+- **PDF Görüntüleme**: `pdfjs-dist` (yerel olarak paketlenmiş worker)
+- **PDF İşleme ve Dışa Aktarım**: `pdf-lib` + `@pdf-lib/fontkit` ve yerel SIL OFL 1.1 `NotoSans-Regular.ttf` / `NotoSans-Bold.ttf`
+
+---
+
+## Yerel Geliştirme ve Masaüstü Derleme
+
+### Gereksinimler
+
+- **Node.js** (v20+) ve **npm**
+- **Rust** araç zinciri (`rustc`, `cargo`) ve Tauri v2 sistem gereksinimleri
+
+### Komutlar
+
+```bash
+# Bağımlılıkları yükle
+npm install
+
+# Tauri masaüstü geliştirme modunda çalıştır
+npm run tauri dev
+
+# Tip kontrolü ve testleri çalıştır
+npx tsc --noEmit
+npm test
+
+# Rust arka uç testleri ve clippy kontrolü
+cd src-tauri && cargo test && cargo clippy -- -D warnings
+
+# Yerel masaüstü sürüm paketlerini derle (depo kökünde Pagery.app, Pagery.dmg ve Pagery-Windows-x64.zip üretir)
+bash scripts/build_macos.sh
+bash scripts/build_windows.sh
+
+# Veya mevcut işletim sistemi için doğrudan Tauri CLI ile derle
+npm run tauri build
+```
+
+> **Not**: Çok sayfalı Türkçe UTF-8, döndürülmüş, yalnızca görsel ve bozuk sentetik test PDF dosyalarını `test-pdfs/` klasörüne üretmek için:
+> ```bash
+> node scripts/generate-test-pdfs.mjs
+> ```
+
+---
+
+## Proje Yapısı
+
+```text
+Pagery/
+├── LICENSE
+├── README.md
+├── README.tr.md
+├── index.html
+├── package.json
+├── package-lock.json
+├── tsconfig.json
+├── vite.config.ts
+├── vitest.config.ts
+├── scripts/
+│   ├── build_macos.sh
+│   ├── build_windows.sh
+│   └── generate-test-pdfs.mjs
+├── src/
+│   ├── App.tsx
+│   ├── main.tsx
+│   ├── index.css
+│   ├── vite-env.d.ts
+│   ├── assets/
+│   │   └── fonts/
+│   │       ├── NotoSans-Regular.ttf
+│   │       ├── NotoSans-Bold.ttf
+│   │       └── OFL.txt
+│   ├── components/
+│   │   ├── AnnotationOverlay.tsx
+│   │   ├── CompressModal.tsx
+│   │   ├── DocumentViewer.tsx
+│   │   ├── PageCanvas.tsx
+│   │   ├── PropertiesPanel.tsx
+│   │   ├── SignatureModal.tsx
+│   │   ├── ThumbnailSidebar.tsx
+│   │   ├── ToastBanner.tsx
+│   │   ├── TopToolbar.tsx
+│   │   └── WelcomeScreen.tsx
+│   ├── i18n/
+│   │   ├── en.json
+│   │   ├── tr.json
+│   │   └── index.tsx
+│   ├── lib/
+│   │   ├── __tests__/
+│   │   │   ├── documentReducer.test.ts
+│   │   │   ├── pdfCoordinates.test.ts
+│   │   │   └── pdfExportIntegration.test.ts
+│   │   ├── pdfCoordinates.ts
+│   │   ├── pdfExporter.ts
+│   │   ├── pdfViewer.ts
+│   │   └── platform.ts
+│   ├── store/
+│   │   └── documentReducer.ts
+│   └── types/
+│       └── pdf.ts
+└── src-tauri/
+    ├── Cargo.toml
+    ├── Cargo.lock
+    ├── build.rs
+    ├── tauri.conf.json
+    ├── capabilities/
+    │   └── default.json
+    ├── icons/
+    └── src/
+        ├── main.rs
+        ├── lib.rs
+        └── commands/
+            ├── mod.rs
+            ├── files.rs
+            └── signatures.rs
+```
+
+---
+
+## Lisans
+
+MIT Lisansı — ayrıntılar için [LICENSE](./LICENSE) dosyasına bakın.

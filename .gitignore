@@ -1,0 +1,12 @@
+node_modules/
+dist/
+src-tauri/target/
+test-pdfs/
+Pagery.app/
+Pagery.dmg
+Pagery-Windows-x64.zip
+*.dmg
+*.msi
+*.exe
+*.zip
+.DS_Store

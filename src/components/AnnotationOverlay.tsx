@@ -1,0 +1,886 @@
+import React, { useEffect, useRef, useState } from 'react';
+import { useI18n } from '../i18n';
+import { sampleCanvasBackgroundColor } from '../lib/pdfViewer';
+import type {
+  Annotation,
+  DrawPoint,
+  TextAnnotation,
+  TextSpanBox,
+  ToolDefaults,
+  ToolType,
+} from '../types/pdf';
+
+interface AnnotationOverlayProps {
+  pageId: string;
+  visualWidth: number;
+  visualHeight: number;
+  zoom: number;
+  dpr: number;
+  activeTool: ToolType;
+  defaults: ToolDefaults;
+  annotations: Annotation[];
+  selectedAnnotationId: string | null;
+  activeSignature: { id?: string; dataUrl: string } | null;
+  textSpans: TextSpanBox[];
+  pdfCanvasRef: React.RefObject<HTMLCanvasElement | null>;
+  onSelectAnnotation: (id: string | null) => void;
+  onAddAnnotation: (ann: Annotation) => void;
+  onUpdateAnnotation: (
+    id: string,
+    patch: Partial<Annotation>,
+    recordHistory?: boolean,
+  ) => void;
+  onRequestSignatureModal: () => void;
+}
+
+type ResizeHandle = 'nw' | 'n' | 'ne' | 'e' | 'se' | 's' | 'sw' | 'w';
+
+function uid(prefix: string): string {
+  return `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
+}
+
+export const AnnotationOverlay: React.FC<AnnotationOverlayProps> = ({
+  pageId,
+  visualWidth,
+  visualHeight,
+  zoom,
+  dpr,
+  activeTool,
+  defaults,
+  annotations,
+  selectedAnnotationId,
+  activeSignature,
+  textSpans,
+  pdfCanvasRef,
+  onSelectAnnotation,
+  onAddAnnotation,
+  onUpdateAnnotation,
+  onRequestSignatureModal,
+}) => {
+  const { t } = useI18n();
+  const containerRef = useRef<HTMLDivElement | null>(null);
+  const drawCanvasRef = useRef<HTMLCanvasElement | null>(null);
+
+  const [editingTextId, setEditingTextId] = useState<string | null>(null);
+  const textEditRecordedRef = useRef(false);
+  const [hoveredSpanId, setHoveredSpanId] = useState<string | null>(null);
+
+  useEffect(() => {
+    textEditRecordedRef.current = false;
+  }, [editingTextId]);
+
+  // Drag-to-create state
+  const [draftBox, setDraftBox] = useState<{
+    x1: number;
+    y1: number;
+    x2: number;
+    y2: number;
+  } | null>(null);
+
+  // Live freehand points in unscaled PDF points
+  const liveStrokeRef = useRef<DrawPoint[]>([]);
+  const isDrawingRef = useRef(false);
+
+  // Drag/resize existing annotation state
+  const interactionRef = useRef<
+    | {
+        mode: 'move';
+        annId: string;
+        startX: number;
+        startY: number;
+        origAnn: Annotation;
+        recordedHistory: boolean;
+      }
+    | {
+        mode: 'resize';
+        annId: string;
+        handle: ResizeHandle;
+        startX: number;
+        startY: number;
+        origBox: { x: number; y: number; width: number; height: number };
+        recordedHistory: boolean;
+      }
+    | {
+        mode: 'endpoint';
+        annId: string;
+        end: 'start' | 'end';
+        recordedHistory: boolean;
+      }
+    | null
+  >(null);
+
+  const cssWidth = visualWidth * zoom;
+  const cssHeight = visualHeight * zoom;
+
+  const toPdfPoint = (clientX: number, clientY: number) => {
+    const rect = containerRef.current!.getBoundingClientRect();
+    return {
+      x: Math.max(0, Math.min(visualWidth, (clientX - rect.left) / zoom)),
+      y: Math.max(0, Math.min(visualHeight, (clientY - rect.top) / zoom)),
+    };
+  };
+
+  // Clear live draw canvas when zoom/dimensions change
+  useEffect(() => {
+    const canvas = drawCanvasRef.current;
+    if (!canvas) return;
+    canvas.width = Math.max(1, Math.floor(cssWidth * dpr));
+    canvas.height = Math.max(1, Math.floor(cssHeight * dpr));
+  }, [cssWidth, cssHeight, dpr]);
+
+  const handleSurfacePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (e.button !== 0) return;
+
+    if (activeTool === 'select') {
+      if (e.target === containerRef.current || (e.target as HTMLElement).dataset.bgLayer === 'true') {
+        onSelectAnnotation(null);
+        setEditingTextId(null);
+      }
+      return;
+    }
+
+    if (activeTool === 'smartText') {
+      return;
+    }
+
+    const pt = toPdfPoint(e.clientX, e.clientY);
+
+    if (activeTool === 'text') {
+      const id = uid('txt');
+      const newText: TextAnnotation = {
+        id,
+        pageId,
+        type: 'text',
+        x: Math.min(pt.x, Math.max(0, visualWidth - 160)),
+        y: Math.min(pt.y, Math.max(0, visualHeight - 36)),
+        width: 170,
+        height: 36,
+        text: '',
+        fontSize: defaults.fontSize,
+        color: defaults.textColor,
+        align: defaults.textAlign,
+        bold: defaults.textBold,
+      };
+      onAddAnnotation(newText);
+      setEditingTextId(id);
+      return;
+    }
+
+    if (activeTool === 'signature') {
+      if (!activeSignature) {
+        onRequestSignatureModal();
+        return;
+      }
+      const w = 150;
+      const h = 58;
+      onAddAnnotation({
+        id: uid('sig'),
+        pageId,
+        type: 'signature',
+        x: Math.max(0, Math.min(visualWidth - w, pt.x - w / 2)),
+        y: Math.max(0, Math.min(visualHeight - h, pt.y - h / 2)),
+        width: w,
+        height: h,
+        dataUrl: activeSignature.dataUrl,
+        signatureId: activeSignature.id,
+      });
+      return;
+    }
+
+    if (activeTool === 'draw') {
+      e.currentTarget.setPointerCapture(e.pointerId);
+      isDrawingRef.current = true;
+      liveStrokeRef.current = [pt];
+      const canvas = drawCanvasRef.current;
+      const ctx = canvas?.getContext('2d');
+      if (ctx) {
+        ctx.save();
+        ctx.scale(dpr * zoom, dpr * zoom);
+        ctx.strokeStyle = defaults.drawColor;
+        ctx.lineWidth = defaults.drawWidth;
+        ctx.lineCap = 'round';
+        ctx.lineJoin = 'round';
+        ctx.beginPath();
+        ctx.moveTo(pt.x, pt.y);
+        ctx.restore();
+      }
+      return;
+    }
+
+    // Highlight / Rect / Whiteout / Line / Arrow
+    e.currentTarget.setPointerCapture(e.pointerId);
+    setDraftBox({ x1: pt.x, y1: pt.y, x2: pt.x, y2: pt.y });
+  };
+
+  const handleSurfacePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    const pt = toPdfPoint(e.clientX, e.clientY);
+
+    if (interactionRef.current) {
+      const act = interactionRef.current;
+      const shouldRecord = !act.recordedHistory;
+      if (shouldRecord) act.recordedHistory = true;
+      if (act.mode === 'move') {
+        const dx = pt.x - act.startX;
+        const dy = pt.y - act.startY;
+        const orig = act.origAnn;
+        if (orig.type === 'line' || orig.type === 'arrow') {
+          onUpdateAnnotation(
+            act.annId,
+            {
+              x1: orig.x1 + dx,
+              y1: orig.y1 + dy,
+              x2: orig.x2 + dx,
+              y2: orig.y2 + dy,
+            },
+            shouldRecord,
+          );
+        } else if (orig.type === 'draw') {
+          onUpdateAnnotation(
+            act.annId,
+            {
+              points: orig.points.map((p) => ({ x: p.x + dx, y: p.y + dy })),
+            },
+            shouldRecord,
+          );
+        } else if (
+          orig.type === 'text' ||
+          orig.type === 'highlight' ||
+          orig.type === 'rect' ||
+          orig.type === 'whiteout' ||
+          orig.type === 'signature'
+        ) {
+          onUpdateAnnotation(
+            act.annId,
+            {
+              x: Math.max(0, Math.min(visualWidth - orig.width, orig.x + dx)),
+              y: Math.max(0, Math.min(visualHeight - orig.height, orig.y + dy)),
+            },
+            shouldRecord,
+          );
+        }
+      } else if (act.mode === 'resize') {
+        const dx = pt.x - act.startX;
+        const dy = pt.y - act.startY;
+        let { x, y, width, height } = act.origBox;
+        const h = act.handle;
+        if (h.includes('e')) width = Math.max(18, width + dx);
+        if (h.includes('s')) height = Math.max(16, height + dy);
+        if (h.includes('w')) {
+          const nextW = Math.max(18, width - dx);
+          x += width - nextW;
+          width = nextW;
+        }
+        if (h.includes('n')) {
+          const nextH = Math.max(16, height - dy);
+          y += height - nextH;
+          height = nextH;
+        }
+        onUpdateAnnotation(act.annId, { x, y, width, height }, shouldRecord);
+      } else if (act.mode === 'endpoint') {
+        onUpdateAnnotation(
+          act.annId,
+          act.end === 'start' ? { x1: pt.x, y1: pt.y } : { x2: pt.x, y2: pt.y },
+          shouldRecord,
+        );
+      }
+      return;
+    }
+
+    if (isDrawingRef.current && activeTool === 'draw') {
+      const pts = liveStrokeRef.current;
+      const last = pts[pts.length - 1];
+      if (!last || Math.hypot(pt.x - last.x, pt.y - last.y) >= 1.5) {
+        pts.push(pt);
+        const canvas = drawCanvasRef.current;
+        const ctx = canvas?.getContext('2d');
+        if (ctx) {
+          ctx.clearRect(0, 0, canvas!.width, canvas!.height);
+          ctx.save();
+          ctx.scale(dpr * zoom, dpr * zoom);
+          ctx.strokeStyle = defaults.drawColor;
+          ctx.lineWidth = defaults.drawWidth;
+          ctx.lineCap = 'round';
+          ctx.lineJoin = 'round';
+          ctx.beginPath();
+          ctx.moveTo(pts[0].x, pts[0].y);
+          for (let i = 1; i < pts.length; i += 1) {
+            ctx.lineTo(pts[i].x, pts[i].y);
+          }
+          ctx.stroke();
+          ctx.restore();
+        }
+      }
+      return;
+    }
+
+    if (draftBox) {
+      setDraftBox({ ...draftBox, x2: pt.x, y2: pt.y });
+    }
+  };
+
+  const handleSurfacePointerUp = () => {
+    if (interactionRef.current) {
+      interactionRef.current = null;
+      return;
+    }
+
+    if (isDrawingRef.current && activeTool === 'draw') {
+      isDrawingRef.current = false;
+      const canvas = drawCanvasRef.current;
+      canvas?.getContext('2d')?.clearRect(0, 0, canvas.width, canvas.height);
+      const pts = liveStrokeRef.current;
+      liveStrokeRef.current = [];
+      if (pts.length >= 2) {
+        onAddAnnotation({
+          id: uid('draw'),
+          pageId,
+          type: 'draw',
+          points: pts,
+          color: defaults.drawColor,
+          strokeWidth: defaults.drawWidth,
+          opacity: 1,
+        });
+      }
+      return;
+    }
+
+    if (draftBox) {
+      const x = Math.min(draftBox.x1, draftBox.x2);
+      const y = Math.min(draftBox.y1, draftBox.y2);
+      const w = Math.abs(draftBox.x2 - draftBox.x1);
+      const h = Math.abs(draftBox.y2 - draftBox.y1);
+
+      if (activeTool === 'line' || activeTool === 'arrow') {
+        if (Math.hypot(draftBox.x2 - draftBox.x1, draftBox.y2 - draftBox.y1) > 6) {
+          onAddAnnotation({
+            id: uid(activeTool),
+            pageId,
+            type: activeTool,
+            x1: draftBox.x1,
+            y1: draftBox.y1,
+            x2: draftBox.x2,
+            y2: draftBox.y2,
+            color: defaults.strokeColor,
+            strokeWidth: defaults.strokeWidth,
+            opacity: defaults.shapeOpacity,
+          });
+        }
+      } else if (w > 6 && h > 6) {
+        if (activeTool === 'highlight') {
+          onAddAnnotation({
+            id: uid('hl'),
+            pageId,
+            type: 'highlight',
+            x,
+            y,
+            width: w,
+            height: h,
+            strokeColor: 'transparent',
+            fillColor: defaults.highlightColor,
+            strokeWidth: 0,
+            opacity: defaults.highlightOpacity,
+          });
+        } else if (activeTool === 'rect') {
+          onAddAnnotation({
+            id: uid('rect'),
+            pageId,
+            type: 'rect',
+            x,
+            y,
+            width: w,
+            height: h,
+            strokeColor: defaults.strokeColor,
+            fillColor: defaults.fillColor,
+            strokeWidth: defaults.strokeWidth,
+            opacity: defaults.shapeOpacity,
+          });
+        } else if (activeTool === 'whiteout') {
+          onAddAnnotation({
+            id: uid('wo'),
+            pageId,
+            type: 'whiteout',
+            x,
+            y,
+            width: w,
+            height: h,
+            strokeColor: 'transparent',
+            fillColor: defaults.whiteoutColor,
+            strokeWidth: 0,
+            opacity: 1,
+          });
+        }
+      }
+      setDraftBox(null);
+    }
+  };
+
+  const handleSmartSpanClick = (span: TextSpanBox) => {
+    let bg = '#ffffff';
+    if (pdfCanvasRef.current) {
+      bg = sampleCanvasBackgroundColor(
+        pdfCanvasRef.current,
+        {
+          x: span.x * zoom,
+          y: span.y * zoom,
+          width: span.width * zoom,
+          height: span.height * zoom,
+        },
+        dpr,
+      );
+    }
+    const id = uid('smart');
+    const pad = 2;
+    onAddAnnotation({
+      id,
+      pageId,
+      type: 'text',
+      x: Math.max(0, span.x - pad),
+      y: Math.max(0, span.y - pad),
+      width: Math.max(40, span.width + pad * 4),
+      height: Math.max(20, span.height + pad * 2),
+      text: span.text,
+      fontSize: Math.max(8, Math.round(span.fontSize)),
+      color: '#111827',
+      align: 'left',
+      bold: false,
+      backgroundColor: bg,
+    });
+    setEditingTextId(id);
+  };
+
+  const startMove = (e: React.PointerEvent, ann: Annotation) => {
+    if (activeTool !== 'select' || editingTextId === ann.id) return;
+    e.stopPropagation();
+    onSelectAnnotation(ann.id);
+    const pt = toPdfPoint(e.clientX, e.clientY);
+    interactionRef.current = {
+      mode: 'move',
+      annId: ann.id,
+      startX: pt.x,
+      startY: pt.y,
+      origAnn: ann,
+      recordedHistory: false,
+    };
+  };
+
+  const startResize = (
+    e: React.PointerEvent,
+    annId: string,
+    handle: ResizeHandle,
+    origBox: { x: number; y: number; width: number; height: number },
+  ) => {
+    e.stopPropagation();
+    const pt = toPdfPoint(e.clientX, e.clientY);
+    interactionRef.current = {
+      mode: 'resize',
+      annId,
+      handle,
+      startX: pt.x,
+      startY: pt.y,
+      origBox,
+      recordedHistory: false,
+    };
+  };
+
+  const renderResizeHandles = (
+    annId: string,
+    box: { x: number; y: number; width: number; height: number },
+  ) => {
+    const handles: Array<[ResizeHandle, string]> = [
+      ['nw', '-top-1 -left-1 cursor-nwse-resize'],
+      ['n', '-top-1 left-1/2 -translate-x-1/2 cursor-ns-resize'],
+      ['ne', '-top-1 -right-1 cursor-nesw-resize'],
+      ['e', 'top-1/2 -right-1 -translate-y-1/2 cursor-ew-resize'],
+      ['se', '-bottom-1 -right-1 cursor-nwse-resize'],
+      ['s', '-bottom-1 left-1/2 -translate-x-1/2 cursor-ns-resize'],
+      ['sw', '-bottom-1 -left-1 cursor-nesw-resize'],
+      ['w', 'top-1/2 -left-1 -translate-y-1/2 cursor-ew-resize'],
+    ];
+    return handles.map(([h, cls]) => (
+      <div
+        key={h}
+        onPointerDown={(e) => startResize(e, annId, h, box)}
+        className={`absolute h-2.5 w-2.5 rounded-full border border-indigo-600 bg-white shadow-xs ${cls}`}
+      />
+    ));
+  };
+
+  return (
+    <div
+      ref={containerRef}
+      onPointerDown={handleSurfacePointerDown}
+      onPointerMove={handleSurfacePointerMove}
+      onPointerUp={handleSurfacePointerUp}
+      className={`absolute inset-0 select-none ${
+        activeTool === 'select'
+          ? 'cursor-default'
+          : activeTool === 'text'
+            ? 'cursor-text'
+            : activeTool === 'smartText'
+              ? 'cursor-pointer'
+              : 'cursor-crosshair'
+      }`}
+      style={{ width: cssWidth, height: cssHeight }}
+    >
+      {/* Vector SVG Layer for shapes, lines, arrows, and committed ink */}
+      <svg
+        data-bg-layer="true"
+        width={cssWidth}
+        height={cssHeight}
+        viewBox={`0 0 ${visualWidth} ${visualHeight}`}
+        className="pointer-events-none absolute inset-0"
+      >
+        <defs>
+          <marker
+            id={`arrow-${pageId}`}
+            viewBox="0 0 10 10"
+            refX="8"
+            refY="5"
+            markerWidth="5"
+            markerHeight="5"
+            orient="auto-start-reverse"
+          >
+            <path d="M 0 1 L 10 5 L 0 9 z" fill="context-stroke" />
+          </marker>
+        </defs>
+
+        {annotations.map((ann) => {
+          if (ann.type === 'highlight' || ann.type === 'rect' || ann.type === 'whiteout') {
+            return (
+              <rect
+                key={ann.id}
+                x={ann.x}
+                y={ann.y}
+                width={ann.width}
+                height={ann.height}
+                fill={ann.fillColor === 'transparent' ? 'none' : ann.fillColor}
+                fillOpacity={ann.opacity}
+                stroke={ann.strokeWidth > 0 ? ann.strokeColor : 'none'}
+                strokeWidth={ann.strokeWidth}
+                strokeOpacity={ann.opacity}
+              />
+            );
+          }
+          if (ann.type === 'line' || ann.type === 'arrow') {
+            return (
+              <line
+                key={ann.id}
+                x1={ann.x1}
+                y1={ann.y1}
+                x2={ann.x2}
+                y2={ann.y2}
+                stroke={ann.color}
+                strokeWidth={ann.strokeWidth}
+                strokeOpacity={ann.opacity}
+                strokeLinecap="round"
+                markerEnd={ann.type === 'arrow' ? `url(#arrow-${pageId})` : undefined}
+              />
+            );
+          }
+          if (ann.type === 'draw' && ann.points.length >= 2) {
+            const d = ann.points
+              .map((p, i) => `${i === 0 ? 'M' : 'L'} ${p.x} ${p.y}`)
+              .join(' ');
+            return (
+              <path
+                key={ann.id}
+                d={d}
+                fill="none"
+                stroke={ann.color}
+                strokeWidth={ann.strokeWidth}
+                strokeOpacity={ann.opacity}
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+            );
+          }
+          return null;
+        })}
+
+        {/* Live creation preview */}
+        {draftBox && (activeTool === 'line' || activeTool === 'arrow') && (
+          <line
+            x1={draftBox.x1}
+            y1={draftBox.y1}
+            x2={draftBox.x2}
+            y2={draftBox.y2}
+            stroke={defaults.strokeColor}
+            strokeWidth={defaults.strokeWidth}
+            strokeDasharray="4 3"
+          />
+        )}
+        {draftBox && activeTool !== 'line' && activeTool !== 'arrow' && (
+          <rect
+            x={Math.min(draftBox.x1, draftBox.x2)}
+            y={Math.min(draftBox.y1, draftBox.y2)}
+            width={Math.abs(draftBox.x2 - draftBox.x1)}
+            height={Math.abs(draftBox.y2 - draftBox.y1)}
+            fill={
+              activeTool === 'highlight'
+                ? defaults.highlightColor
+                : activeTool === 'whiteout'
+                  ? defaults.whiteoutColor
+                  : 'rgba(99, 102, 241, 0.12)'
+            }
+            fillOpacity={activeTool === 'highlight' ? defaults.highlightOpacity : 0.85}
+            stroke="#6366f1"
+            strokeWidth={1.5}
+            strokeDasharray="4 3"
+          />
+        )}
+      </svg>
+
+      {/* Live Freehand Canvas */}
+      <canvas
+        ref={drawCanvasRef}
+        className="pointer-events-none absolute inset-0"
+        style={{ width: cssWidth, height: cssHeight }}
+      />
+
+      {/* Smart Text Edit Hitboxes */}
+      {activeTool === 'smartText' &&
+        textSpans.map((span) => (
+          <button
+            key={span.id}
+            type="button"
+            onMouseEnter={() => setHoveredSpanId(span.id)}
+            onMouseLeave={() => setHoveredSpanId(null)}
+            onClick={(e) => {
+              e.stopPropagation();
+              handleSmartSpanClick(span);
+            }}
+            className={`absolute rounded-xs border transition ${
+              hoveredSpanId === span.id
+                ? 'border-indigo-500 bg-indigo-500/15'
+                : 'border-indigo-400/30 bg-indigo-400/5'
+            }`}
+            style={{
+              left: span.x * zoom,
+              top: span.y * zoom,
+              width: Math.max(8, span.width * zoom),
+              height: Math.max(8, span.height * zoom),
+            }}
+          />
+        ))}
+
+      {/* Interactive HTML Layer for Select / Text / Signature */}
+      {annotations.map((ann) => {
+        const isSelected = selectedAnnotationId === ann.id;
+
+        if (ann.type === 'text') {
+          const isEditing = editingTextId === ann.id;
+          return (
+            <div
+              key={ann.id}
+              onPointerDown={(e) => startMove(e, ann)}
+              onDoubleClick={(e) => {
+                e.stopPropagation();
+                onSelectAnnotation(ann.id);
+                setEditingTextId(ann.id);
+              }}
+              className={`absolute ${
+                isSelected
+                  ? 'ring-2 ring-indigo-500'
+                  : 'hover:ring-1 hover:ring-indigo-400/60'
+              }`}
+              style={{
+                left: ann.x * zoom,
+                top: ann.y * zoom,
+                width: ann.width * zoom,
+                height: ann.height * zoom,
+                backgroundColor: ann.backgroundColor ?? 'transparent',
+              }}
+            >
+              {isEditing ? (
+                <textarea
+                  autoFocus
+                  value={ann.text}
+                  placeholder={t('common.textPlaceholder')}
+                  onChange={(e) => {
+                    const shouldRecord = !textEditRecordedRef.current;
+                    if (shouldRecord) textEditRecordedRef.current = true;
+                    onUpdateAnnotation(ann.id, { text: e.target.value }, shouldRecord);
+                  }}
+                  onBlur={() => setEditingTextId(null)}
+                  onPointerDown={(e) => e.stopPropagation()}
+                  className="h-full w-full resize-none bg-transparent p-1 outline-none"
+                  style={{
+                    fontSize: ann.fontSize * zoom,
+                    lineHeight: 1.25,
+                    color: ann.color,
+                    textAlign: ann.align,
+                    fontWeight: ann.bold ? 700 : 400,
+                  }}
+                />
+              ) : (
+                <div
+                  className="h-full w-full overflow-hidden whitespace-pre-wrap break-words p-1"
+                  style={{
+                    fontSize: ann.fontSize * zoom,
+                    lineHeight: 1.25,
+                    color: ann.color,
+                    textAlign: ann.align,
+                    fontWeight: ann.bold ? 700 : 400,
+                  }}
+                >
+                  {ann.text || (
+                    <span className="italic opacity-40">
+                      {t('common.textPlaceholder')}
+                    </span>
+                  )}
+                </div>
+              )}
+              {isSelected &&
+                !isEditing &&
+                renderResizeHandles(ann.id, {
+                  x: ann.x,
+                  y: ann.y,
+                  width: ann.width,
+                  height: ann.height,
+                })}
+            </div>
+          );
+        }
+
+        if (ann.type === 'signature') {
+          return (
+            <div
+              key={ann.id}
+              onPointerDown={(e) => startMove(e, ann)}
+              className={`absolute ${
+                isSelected
+                  ? 'ring-2 ring-indigo-500'
+                  : 'hover:ring-1 hover:ring-indigo-400/60'
+              }`}
+              style={{
+                left: ann.x * zoom,
+                top: ann.y * zoom,
+                width: ann.width * zoom,
+                height: ann.height * zoom,
+              }}
+            >
+              <img
+                src={ann.dataUrl}
+                alt="Signature"
+                draggable={false}
+                className="h-full w-full object-contain pointer-events-none"
+              />
+              {isSelected &&
+                renderResizeHandles(ann.id, {
+                  x: ann.x,
+                  y: ann.y,
+                  width: ann.width,
+                  height: ann.height,
+                })}
+            </div>
+          );
+        }
+
+        if (ann.type === 'highlight' || ann.type === 'rect' || ann.type === 'whiteout') {
+          return (
+            <div
+              key={ann.id}
+              onPointerDown={(e) => startMove(e, ann)}
+              className={`absolute ${
+                activeTool === 'select' ? 'pointer-events-auto' : 'pointer-events-none'
+              } ${isSelected ? 'ring-2 ring-indigo-500' : ''}`}
+              style={{
+                left: ann.x * zoom,
+                top: ann.y * zoom,
+                width: ann.width * zoom,
+                height: ann.height * zoom,
+              }}
+            >
+              {isSelected &&
+                renderResizeHandles(ann.id, {
+                  x: ann.x,
+                  y: ann.y,
+                  width: ann.width,
+                  height: ann.height,
+                })}
+            </div>
+          );
+        }
+
+        if (ann.type === 'line' || ann.type === 'arrow') {
+          const minX = Math.min(ann.x1, ann.x2) - 6;
+          const minY = Math.min(ann.y1, ann.y2) - 6;
+          const w = Math.abs(ann.x2 - ann.x1) + 12;
+          const h = Math.abs(ann.y2 - ann.y1) + 12;
+          return (
+            <React.Fragment key={ann.id}>
+              <div
+                onPointerDown={(e) => startMove(e, ann)}
+                className={`absolute ${
+                  activeTool === 'select' ? 'pointer-events-auto' : 'pointer-events-none'
+                } ${isSelected ? 'ring-1 ring-indigo-500/70' : ''}`}
+                style={{
+                  left: minX * zoom,
+                  top: minY * zoom,
+                  width: w * zoom,
+                  height: h * zoom,
+                }}
+              />
+              {isSelected && (
+                <>
+                  <div
+                    onPointerDown={(e) => {
+                      e.stopPropagation();
+                      interactionRef.current = {
+                        mode: 'endpoint',
+                        annId: ann.id,
+                        end: 'start',
+                        recordedHistory: false,
+                      };
+                    }}
+                    className="absolute h-3 w-3 -translate-x-1/2 -translate-y-1/2 cursor-grab rounded-full border border-indigo-600 bg-white"
+                    style={{ left: ann.x1 * zoom, top: ann.y1 * zoom }}
+                  />
+                  <div
+                    onPointerDown={(e) => {
+                      e.stopPropagation();
+                      interactionRef.current = {
+                        mode: 'endpoint',
+                        annId: ann.id,
+                        end: 'end',
+                        recordedHistory: false,
+                      };
+                    }}
+                    className="absolute h-3 w-3 -translate-x-1/2 -translate-y-1/2 cursor-grab rounded-full border border-indigo-600 bg-white"
+                    style={{ left: ann.x2 * zoom, top: ann.y2 * zoom }}
+                  />
+                </>
+              )}
+            </React.Fragment>
+          );
+        }
+
+        if (ann.type === 'draw' && ann.points.length > 0) {
+          const xs = ann.points.map((p) => p.x);
+          const ys = ann.points.map((p) => p.y);
+          const minX = Math.min(...xs) - 4;
+          const minY = Math.min(...ys) - 4;
+          const maxX = Math.max(...xs) + 4;
+          const maxY = Math.max(...ys) + 4;
+          return (
+            <div
+              key={ann.id}
+              onPointerDown={(e) => startMove(e, ann)}
+              className={`absolute ${
+                activeTool === 'select' ? 'pointer-events-auto' : 'pointer-events-none'
+              } ${isSelected ? 'ring-2 ring-indigo-500' : ''}`}
+              style={{
+                left: minX * zoom,
+                top: minY * zoom,
+                width: Math.max(12, (maxX - minX) * zoom),
+                height: Math.max(12, (maxY - minY) * zoom),
+              }}
+            />
+          );
+        }
+
+        return null;
+      })}
+    </div>
+  );
+};

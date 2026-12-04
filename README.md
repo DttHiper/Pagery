@@ -1,0 +1,180 @@
+# Pagery (v0.1.0)
+
+**Pagery** is an open-source, 100% local, offline desktop PDF editor built with **Tauri v2 (Rust)**, **React**, **TypeScript**, **Vite**, and **Tailwind CSS**. Every PDF operation — viewing, editing, signing, merging, and exporting — executes completely offline on your machine with zero cloud uploads and zero telemetry.
+
+[Türkçe Dokümantasyon (README.tr.md)](./README.tr.md)
+
+---
+
+## Features
+
+- **High-DPI Viewer & Navigation**
+  - Open PDFs via native file picker (`Ctrl/Cmd+O`) or drag-and-drop onto the window.
+  - Sharp `devicePixelRatio`-aware rendering powered by a locally bundled `pdfjs-dist` worker.
+  - Zoom controls (`-`, `+`, Fit Width, Fit Page, `Ctrl/Cmd + Wheel`), smooth scrolling, page counter, and collapsible thumbnail sidebar.
+  - Graceful, localized error handling for password-protected or corrupted PDFs.
+- **Page Management (`pdf-lib`)**
+  - Drag-and-drop page reordering in the thumbnail sidebar.
+  - Rotate pages (`90° CW` / `90° CCW`), duplicate pages, delete pages, extract selected pages to a new PDF, and merge/insert another local PDF.
+- **Editing & Annotation Tools**
+  - **Select (`V`)**: Select, drag, resize, edit properties, or delete (`Delete` / `Backspace`) placed objects.
+  - **Text Box (`T`)**: Add UTF-8 text (including Turkish characters `ğ ş ı İ ö ü ç`) using bundled **Noto Sans** fonts, with configurable size, bold, color, alignment, and optional opaque background patch.
+  - **Smart Text Edit (`E`) — Whiteout + Replace**: Click existing PDF text to detect its bounding box and approximate font size, sample the local canvas background color, cover the original text cleanly, and edit in place.
+  - **Highlight (`H`) & Shapes (`R`)**: Semi-transparent highlighter, rectangle, line, arrow, and solid whiteout/redact box.
+  - **Draw (`P`) & Signature (`S`)**: Smooth freehand pen tool and Signature Studio (draw with mouse/trackpad or import a local PNG) with local persistence across documents.
+- **Accurate Export & Compression**
+  - **Non-destructive editing & Undo/Redo**: `Ctrl/Cmd+Z` and `Ctrl/Cmd+Shift+Z` across page and annotation edits; changes are baked into the PDF only on Save/Export (`Ctrl/Cmd+S` / `Ctrl/Cmd+Shift+S`).
+  - **Rotation & CropBox aware export**: Accurate top-left UI to bottom-left PDF coordinate mapping for `0°`, `90°`, `180°`, and `270°` rotated pages and non-zero CropBox offsets.
+  - **Compress Export**: Local rasterize-and-downscale JPEG export with adjustable quality slider to shrink large scanned PDFs.
+- **UI/UX & Localization**
+  - Minimalist studio interface with Dark Mode (default) and Light Mode toggle.
+  - Instant **English (`en`)** and **Turkish (`tr`)** language switcher.
+
+---
+
+## Keyboard Shortcuts
+
+| Shortcut | Action |
+| --- | --- |
+| `Ctrl/Cmd + O` | Open PDF |
+| `Ctrl/Cmd + S` | Save PDF |
+| `Ctrl/Cmd + Shift + S` | Save PDF As |
+| `Ctrl/Cmd + Z` | Undo |
+| `Ctrl/Cmd + Shift + Z` | Redo |
+| `Ctrl/Cmd + Wheel` | Zoom in / out |
+| `V` | Select tool |
+| `T` | Text Box tool |
+| `E` | Smart Text Edit tool |
+| `H` | Highlight tool |
+| `R` | Active Shape tool (Rectangle / Line / Arrow / Whiteout) |
+| `P` | Freehand Draw tool |
+| `S` | Signature tool |
+| `Delete` / `Backspace` | Delete selected annotation |
+| `Esc` | Deselect & return to Select tool |
+
+---
+
+## Tech Stack
+
+- **Desktop Shell**: Tauri v2 (Rust) with `@tauri-apps/plugin-dialog` & `@tauri-apps/plugin-fs`
+- **Frontend**: React 19, TypeScript, Vite, Tailwind CSS v4, `lucide-react`
+- **PDF Rendering**: `pdfjs-dist` (locally bundled worker)
+- **PDF Manipulation & Export**: `pdf-lib` + `@pdf-lib/fontkit` with locally bundled SIL OFL 1.1 `NotoSans-Regular.ttf` and `NotoSans-Bold.ttf`
+
+---
+
+## Local Development & Desktop Build
+
+### Prerequisites
+
+- **Node.js** (v20+) & **npm**
+- **Rust** toolchain (`rustc`, `cargo`) and Tauri v2 platform prerequisites
+
+### Commands
+
+```bash
+# Install frontend dependencies
+npm install
+
+# Run in Tauri desktop dev mode
+npm run tauri dev
+
+# Type-check & run unit/integration tests
+npx tsc --noEmit
+npm test
+
+# Run Rust backend tests & clippy
+cd src-tauri && cargo test && cargo clippy -- -D warnings
+
+# Build production desktop release artifacts locally (outputs Pagery.app, Pagery.dmg, and Pagery-Windows-x64.zip in repo root)
+bash scripts/build_macos.sh
+bash scripts/build_windows.sh
+
+# Or build directly with Tauri CLI for your current OS
+npm run tauri build
+```
+
+> **Note**: Synthetic test PDFs (multi-page Turkish UTF-8, rotated pages, image-only, corrupted) can be generated into `test-pdfs/` with:
+> ```bash
+> node scripts/generate-test-pdfs.mjs
+> ```
+
+---
+
+## Project Structure
+
+```text
+Pagery/
+├── LICENSE
+├── README.md
+├── README.tr.md
+├── index.html
+├── package.json
+├── package-lock.json
+├── tsconfig.json
+├── vite.config.ts
+├── vitest.config.ts
+├── scripts/
+│   ├── build_macos.sh
+│   ├── build_windows.sh
+│   └── generate-test-pdfs.mjs
+├── src/
+│   ├── App.tsx
+│   ├── main.tsx
+│   ├── index.css
+│   ├── vite-env.d.ts
+│   ├── assets/
+│   │   └── fonts/
+│   │       ├── NotoSans-Regular.ttf
+│   │       ├── NotoSans-Bold.ttf
+│   │       └── OFL.txt
+│   ├── components/
+│   │   ├── AnnotationOverlay.tsx
+│   │   ├── CompressModal.tsx
+│   │   ├── DocumentViewer.tsx
+│   │   ├── PageCanvas.tsx
+│   │   ├── PropertiesPanel.tsx
+│   │   ├── SignatureModal.tsx
+│   │   ├── ThumbnailSidebar.tsx
+│   │   ├── ToastBanner.tsx
+│   │   ├── TopToolbar.tsx
+│   │   └── WelcomeScreen.tsx
+│   ├── i18n/
+│   │   ├── en.json
+│   │   ├── tr.json
+│   │   └── index.tsx
+│   ├── lib/
+│   │   ├── __tests__/
+│   │   │   ├── documentReducer.test.ts
+│   │   │   ├── pdfCoordinates.test.ts
+│   │   │   └── pdfExportIntegration.test.ts
+│   │   ├── pdfCoordinates.ts
+│   │   ├── pdfExporter.ts
+│   │   ├── pdfViewer.ts
+│   │   └── platform.ts
+│   ├── store/
+│   │   └── documentReducer.ts
+│   └── types/
+│       └── pdf.ts
+└── src-tauri/
+    ├── Cargo.toml
+    ├── Cargo.lock
+    ├── build.rs
+    ├── tauri.conf.json
+    ├── capabilities/
+    │   └── default.json
+    ├── icons/
+    └── src/
+        ├── main.rs
+        ├── lib.rs
+        └── commands/
+            ├── mod.rs
+            ├── files.rs
+            └── signatures.rs
+```
+
+---
+
+## License
+
+MIT License — see [LICENSE](./LICENSE).

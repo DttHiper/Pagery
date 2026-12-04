@@ -1,0 +1,133 @@
+{
+  "app": {
+    "name": "Pagery",
+    "tagline": "100% Local & Offline PDF Studio"
+  },
+  "toolbar": {
+    "open": "Open",
+    "merge": "Merge PDF",
+    "save": "Save",
+    "saveAs": "Save As",
+    "compress": "Compress Export",
+    "undo": "Undo",
+    "redo": "Redo",
+    "zoomOut": "Zoom Out",
+    "zoomIn": "Zoom In",
+    "fitWidth": "Fit Width",
+    "fitPage": "Fit Page",
+    "toggleSidebar": "Toggle Thumbnails",
+    "themeDark": "Switch to Light Mode",
+    "themeLight": "Switch to Dark Mode",
+    "language": "Language",
+    "pageOf": "Page {current} / {total}"
+  },
+  "tools": {
+    "select": "Select",
+    "text": "Text Box",
+    "smartText": "Smart Text Edit",
+    "highlight": "Highlight",
+    "rect": "Rectangle",
+    "whiteout": "Whiteout",
+    "line": "Line",
+    "arrow": "Arrow",
+    "shapes": "Shapes",
+    "draw": "Draw",
+    "signature": "Signature"
+  },
+  "sidebar": {
+    "title": "Pages",
+    "extract": "Extract ({count})",
+    "merge": "Insert PDF",
+    "rotateLeft": "Rotate 90° CCW",
+    "rotateRight": "Rotate 90° CW",
+    "duplicate": "Duplicate Page",
+    "delete": "Delete Page",
+    "pageLabel": "Page {num}",
+    "dragHint": "Drag pages to reorder"
+  },
+  "properties": {
+    "title": "Properties",
+    "toolDefaults": "{tool} Settings",
+    "selection": "Selected Object",
+    "fontSize": "Font Size",
+    "color": "Color",
+    "strokeColor": "Stroke Color",
+    "fillColor": "Fill Color",
+    "noFill": "Transparent",
+    "strokeWidth": "Stroke Width",
+    "opacity": "Opacity",
+    "alignment": "Alignment",
+    "bold": "Bold",
+    "backgroundPatch": "Opaque Background",
+    "patchColor": "Patch Color",
+    "shapeVariant": "Shape Type",
+    "deleteObject": "Delete Object",
+    "changeSignature": "Choose / Draw Signature",
+    "smartTextHint": "Click existing text on the page to sample its background and edit it in place.",
+    "signatureHint": "Click anywhere on the page to place your active signature."
+  },
+  "welcome": {
+    "title": "Open a PDF to start editing",
+    "subtitle": "Everything runs 100% locally on your machine — zero cloud uploads, zero telemetry.",
+    "openButton": "Open PDF File",
+    "dropHint": "or drag and drop a .pdf file anywhere in this window",
+    "shortcutsTitle": "Keyboard Shortcuts",
+    "shortcutOpen": "Open PDF",
+    "shortcutSave": "Save PDF",
+    "shortcutUndo": "Undo / Redo",
+    "shortcutTools": "Tools (Select, Text, Edit, Highlight, Shape, Draw, Sign)",
+    "shortcutDelete": "Delete selected annotation"
+  },
+  "signatureModal": {
+    "title": "Signature Studio",
+    "drawTab": "Draw",
+    "uploadTab": "Import PNG",
+    "savedTitle": "Saved Signatures",
+    "nameLabel": "Signature Name",
+    "namePlaceholder": "e.g., Full Signature",
+    "defaultName": "My Signature",
+    "clear": "Clear",
+    "saveAndUse": "Save & Use",
+    "useOnce": "Use Without Saving",
+    "uploadPrompt": "Choose a local PNG image with transparent or clean background",
+    "uploadButton": "Select PNG File",
+    "emptySaved": "No saved signatures yet.",
+    "useSaved": "Use",
+    "deleteSaved": "Delete",
+    "drawHint": "Draw your signature below using mouse or trackpad"
+  },
+  "compressModal": {
+    "title": "Optimize & Compress PDF",
+    "description": "Rasterizes and downscales pages locally as compact JPEG streams inside a new PDF. Ideal for shrinking large scanned documents.",
+    "qualityLabel": "Export Quality",
+    "presetHigh": "High (Sharp)",
+    "presetBalanced": "Balanced",
+    "presetCompact": "Compact (Smallest)",
+    "dpiInfo": "Target resolution: ~{dpi} DPI",
+    "cancel": "Cancel",
+    "export": "Export Compressed PDF",
+    "exporting": "Compressing {current} / {total}..."
+  },
+  "errors": {
+    "passwordProtected": "This PDF is password-protected or encrypted and cannot be opened in Pagery.",
+    "corruptedPdf": "Unable to read this file. It may be corrupted or not a valid PDF.",
+    "openFailed": "Failed to open PDF: {reason}",
+    "saveFailed": "Failed to save PDF: {reason}",
+    "mergeFailed": "Failed to merge PDF: {reason}",
+    "extractFailed": "Failed to extract pages: {reason}",
+    "invalidSignatureImage": "Please choose a valid PNG image file.",
+    "lastPageDelete": "Cannot delete the last remaining page of the document."
+  },
+  "notifications": {
+    "saved": "Saved PDF to {name}",
+    "compressedSaved": "Exported compressed PDF to {name}",
+    "extracted": "Extracted {count} page(s) to {name}",
+    "merged": "Inserted {count} page(s) from {name}",
+    "signatureSaved": "Signature saved locally"
+  },
+  "common": {
+    "close": "Close",
+    "unsaved": "Unsaved changes",
+    "textPlaceholder": "Type text..."
+  }
+}

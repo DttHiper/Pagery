@@ -1,0 +1,133 @@
+{
+  "app": {
+    "name": "Pagery",
+    "tagline": "%100 Yerel ve Çevrimdışı PDF Stüdyosu"
+  },
+  "toolbar": {
+    "open": "Aç",
+    "merge": "PDF Ekle",
+    "save": "Kaydet",
+    "saveAs": "Farklı Kaydet",
+    "compress": "Sıkıştırarak Dışa Aktar",
+    "undo": "Geri Al",
+    "redo": "Yinele",
+    "zoomOut": "Uzaklaştır",
+    "zoomIn": "Yakınlaştır",
+    "fitWidth": "Genişliğe Sığdır",
+    "fitPage": "Sayfaya Sığdır",
+    "toggleSidebar": "Küçük Resimleri Aç/Kapat",
+    "themeDark": "Açık Temaya Geç",
+    "themeLight": "Koyu Temaya Geç",
+    "language": "Dil",
+    "pageOf": "Sayfa {current} / {total}"
+  },
+  "tools": {
+    "select": "Seç",
+    "text": "Metin Kutusu",
+    "smartText": "Akıllı Metin Düzenle",
+    "highlight": "Vurgula",
+    "rect": "Dikdörtgen",
+    "whiteout": "Beyazlat / Kapat",
+    "line": "Çizgi",
+    "arrow": "Ok",
+    "shapes": "Şekiller",
+    "draw": "Çizim",
+    "signature": "İmza"
+  },
+  "sidebar": {
+    "title": "Sayfalar",
+    "extract": "Ayır ({count})",
+    "merge": "PDF Ekle",
+    "rotateLeft": "90° Sola Döndür",
+    "rotateRight": "90° Sağa Döndür",
+    "duplicate": "Sayfayı Çoğalt",
+    "delete": "Sayfayı Sil",
+    "pageLabel": "Sayfa {num}",
+    "dragHint": "Sıralamak için sayfaları sürükleyin"
+  },
+  "properties": {
+    "title": "Özellikler",
+    "toolDefaults": "{tool} Ayarları",
+    "selection": "Seçili Nesne",
+    "fontSize": "Yazı Boyutu",
+    "color": "Renk",
+    "strokeColor": "Çizgi Rengi",
+    "fillColor": "Dolgu Rengi",
+    "noFill": "Şeffaf",
+    "strokeWidth": "Çizgi Kalınlığı",
+    "opacity": "Opaklık",
+    "alignment": "Hizalama",
+    "bold": "Kalın",
+    "backgroundPatch": "Opak Arka Plan",
+    "patchColor": "Kapatma Rengi",
+    "shapeVariant": "Şekil Türü",
+    "deleteObject": "Nesneyi Sil",
+    "changeSignature": "İmza Seç / Çiz",
+    "smartTextHint": "Arka plan rengini algılayıp yerinde düzenlemek için sayfadaki mevcut metne tıklayın.",
+    "signatureHint": "Etkin imzanızı yerleştirmek için sayfada herhangi bir yere tıklayın."
+  },
+  "welcome": {
+    "title": "Düzenlemeye başlamak için bir PDF açın",
+    "subtitle": "Her işlem %100 yerel olarak cihazınızda çalışır — buluta yükleme yok, telemetri yok.",
+    "openButton": "PDF Dosyası Aç",
+    "dropHint": "veya bu pencereye bir .pdf dosyasını sürükleyip bırakın",
+    "shortcutsTitle": "Klavye Kısayolları",
+    "shortcutOpen": "PDF Aç",
+    "shortcutSave": "PDF Kaydet",
+    "shortcutUndo": "Geri Al / Yinele",
+    "shortcutTools": "Araçlar (Seç, Metin, Düzenle, Vurgula, Şekil, Çizim, İmza)",
+    "shortcutDelete": "Seçili nesneyi sil"
+  },
+  "signatureModal": {
+    "title": "İmza Stüdyosu",
+    "drawTab": "Çiz",
+    "uploadTab": "PNG İçe Aktar",
+    "savedTitle": "Kayıtlı İmzalar",
+    "nameLabel": "İmza Adı",
+    "namePlaceholder": "örn. Tam İmza",
+    "defaultName": "İmzam",
+    "clear": "Temizle",
+    "saveAndUse": "Kaydet ve Kullan",
+    "useOnce": "Kaydetmeden Kullan",
+    "uploadPrompt": "Şeffaf veya temiz arka planlı bir yerel PNG dosyası seçin",
+    "uploadButton": "PNG Dosyası Seç",
+    "emptySaved": "Henüz kayıtlı imza yok.",
+    "useSaved": "Kullan",
+    "deleteSaved": "Sil",
+    "drawHint": "İmzanızı fare veya izleme dörtgeni ile aşağıya çizin"
+  },
+  "compressModal": {
+    "title": "PDF Optimize Et ve Sıkıştır",
+    "description": "Sayfaları yerel olarak kompakt JPEG akışlarına dönüştürerek yeni bir PDF oluşturur. Büyük taranmış belgeleri küçültmek için idealdir.",
+    "qualityLabel": "Dışa Aktarım Kalitesi",
+    "presetHigh": "Yüksek (Net)",
+    "presetBalanced": "Dengeli",
+    "presetCompact": "Kompakt (En Küçük)",
+    "dpiInfo": "Hedef çözünürlük: ~{dpi} DPI",
+    "cancel": "İptal",
+    "export": "Sıkıştırılmış PDF Dışa Aktar",
+    "exporting": "Sıkıştırılıyor {current} / {total}..."
+  },
+  "errors": {
+    "passwordProtected": "Bu PDF parola korumalı veya şifreli olduğu için Pagery içinde açılamaz.",
+    "corruptedPdf": "Bu dosya okunamadı. Bozuk olabilir veya geçerli bir PDF dosyası olmayabilir.",
+    "openFailed": "PDF açılamadı: {reason}",
+    "saveFailed": "PDF kaydedilemedi: {reason}",
+    "mergeFailed": "PDF birleştirilemedi: {reason}",
+    "extractFailed": "Sayfalar ayrılamadı: {reason}",
+    "invalidSignatureImage": "Lütfen geçerli bir PNG resim dosyası seçin.",
+    "lastPageDelete": "Belgedeki son kalan sayfa silinemez."
+  },
+  "notifications": {
+    "saved": "PDF kaydedildi: {name}",
+    "compressedSaved": "Sıkıştırılmış PDF dışa aktarıldı: {name}",
+    "extracted": "{count} sayfa {name} dosyasına ayrıldı",
+    "merged": "{name} dosyasından {count} sayfa eklendi",
+    "signatureSaved": "İmza yerel olarak kaydedildi"
+  },
+  "common": {
+    "close": "Kapat",
+    "unsaved": "Kaydedilmemiş değişiklikler",
+    "textPlaceholder": "Metin yazın..."
+  }
+}
