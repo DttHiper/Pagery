@@ -316,11 +316,181 @@ fn download_with_progress(
     Ok(final_size)
 }
 
+/// Extracts the release tag (e.g. "v1.3.5") from a redirected GitHub release URL.
+pub fn parse_tag_from_release_url(effective_url: &str) -> Option<String> {
+    let prefix = "https://github.com/DttHiper/Pagery/releases/tag/";
+    let rest = effective_url.trim().strip_prefix(prefix)?;
+    let tag = rest
+        .split(['?', '#', '/'])
+        .next()
+        .unwrap_or("")
+        .trim();
+    if tag.is_empty() {
+        return None;
+    }
+    Some(tag.to_string())
+}
+
+/// Parses the last `Content-Length` header value from a `curl -sSLI` response
+/// (handling redirect chains where the final response carries the asset size).
+pub fn parse_content_length(headers: &str) -> Option<u64> {
+    let mut last: Option<u64> = None;
+    for line in headers.lines() {
+        if let Some((name, value)) = line.split_once(':') {
+            if name.trim().eq_ignore_ascii_case("content-length") {
+                if let Ok(n) = value.trim().parse::<u64>() {
+                    if n > 0 {
+                        last = Some(n);
+                    }
+                }
+            }
+        }
+    }
+    last
+}
+
+/// Constructs an `UpdateInfo` from a release tag when falling back to the
+/// non-rate-limited `github.com/.../releases/latest` web redirect.
+pub fn build_fallback_update_info(
+    tag_name: &str,
+    current_version: &str,
+    target_os: &str,
+    asset_size: Option<u64>,
+) -> UpdateInfo {
+    let clean_tag = tag_name.trim();
+    let latest = clean_tag.trim_start_matches(['v', 'V']).to_string();
+    let has_update = is_newer_version(current_version, &latest);
+    let release_url = format!("https://github.com/DttHiper/Pagery/releases/tag/{clean_tag}");
+    let asset_name = match target_os {
+        "macos" => Some("Pagery.dmg".to_string()),
+        "windows" => Some("Pagery-Windows-x64.zip".to_string()),
+        _ => None,
+    };
+    let download_url = asset_name.as_ref().map(|name| {
+        format!("https://github.com/DttHiper/Pagery/releases/download/{clean_tag}/{name}")
+    });
+    UpdateInfo {
+        current_version: current_version.to_string(),
+        latest_version: latest,
+        release_url,
+        release_notes: String::new(),
+        has_update,
+        download_url,
+        asset_name,
+        asset_size,
+    }
+}
+
+fn current_target_os() -> &'static str {
+    #[cfg(target_os = "macos")]
+    {
+        "macos"
+    }
+    #[cfg(target_os = "windows")]
+    {
+        "windows"
+    }
+    #[cfg(all(not(target_os = "macos"), not(target_os = "windows")))]
+    {
+        "other"
+    }
+}
+
+fn fetch_latest_via_web_redirect(current_version: &str) -> Result<UpdateInfo, String> {
+    #[cfg(target_os = "windows")]
+    let null_dev = "NUL";
+    #[cfg(not(target_os = "windows"))]
+    let null_dev = "/dev/null";
+
+    let output = Command::new("curl")
+        .args([
+            "-sSL",
+            "-m",
+            "8",
+            "-o",
+            null_dev,
+            "-w",
+            "%{http_code}\n%{url_effective}",
+            "-H",
+            "User-Agent: Pagery-Updater",
+            "https://github.com/DttHiper/Pagery/releases/latest",
+        ])
+        .output()
+        .map_err(|e| format!("Failed to invoke curl: {e}"))?;
+
+    if !output.status.success() {
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        return Err(format!("Network error: {}", stderr.trim()));
+    }
+
+    let text = String::from_utf8_lossy(&output.stdout);
+    let mut lines = text.lines();
+    let status_code: u16 = lines
+        .next()
+        .unwrap_or("000")
+        .trim()
+        .parse()
+        .unwrap_or(0);
+    let effective_url = lines.next().unwrap_or("").trim();
+
+    if status_code == 404 {
+        return Ok(UpdateInfo {
+            current_version: current_version.to_string(),
+            latest_version: current_version.to_string(),
+            release_url: "https://github.com/DttHiper/Pagery/releases".to_string(),
+            release_notes: String::new(),
+            has_update: false,
+            download_url: None,
+            asset_name: None,
+            asset_size: None,
+        });
+    }
+
+    if status_code != 200 {
+        return Err(format!("GitHub returned HTTP {status_code}"));
+    }
+
+    let Some(tag_name) = parse_tag_from_release_url(effective_url) else {
+        return Ok(UpdateInfo {
+            current_version: current_version.to_string(),
+            latest_version: current_version.to_string(),
+            release_url: "https://github.com/DttHiper/Pagery/releases".to_string(),
+            release_notes: String::new(),
+            has_update: false,
+            download_url: None,
+            asset_name: None,
+            asset_size: None,
+        });
+    };
+
+    let mut info =
+        build_fallback_update_info(&tag_name, current_version, current_target_os(), None);
+
+    if info.has_update {
+        if let Some(url) = info.download_url.as_deref() {
+            if let Ok(head_out) = Command::new("curl")
+                .args(["-sSLI", "-m", "6", "-H", "User-Agent: Pagery-Updater", url])
+                .output()
+            {
+                if head_out.status.success() {
+                    let headers = String::from_utf8_lossy(&head_out.stdout);
+                    info.asset_size = parse_content_length(&headers);
+                }
+            }
+        }
+    }
+
+    Ok(info)
+}
+
 /// Checks GitHub Releases for a newer version of Pagery.
+/// Uses the GitHub REST API first for rich release notes and asset metadata,
+/// and automatically falls back to the non-rate-limited web redirect URL
+/// (`github.com/.../releases/latest`) on HTTP 403/429 or API errors.
 #[tauri::command]
 pub fn check_for_updates(app: tauri::AppHandle) -> Result<UpdateInfo, String> {
     let current_version = app.package_info().version.to_string();
-    let output = Command::new("curl")
+    let api_result = Command::new("curl")
         .args([
             "-sSL",
             "-m",
@@ -333,37 +503,38 @@ pub fn check_for_updates(app: tauri::AppHandle) -> Result<UpdateInfo, String> {
             "User-Agent: Pagery-Updater",
             "https://api.github.com/repos/DttHiper/Pagery/releases/latest",
         ])
-        .output()
-        .map_err(|e| format!("Failed to invoke curl: {e}"))?;
+        .output();
 
-    if !output.status.success() {
-        let stderr = String::from_utf8_lossy(&output.stderr);
-        return Err(format!("Network error: {}", stderr.trim()));
+    if let Ok(output) = api_result {
+        if output.status.success() {
+            if let Ok(full) = String::from_utf8(output.stdout) {
+                let (body, status_line) = full.rsplit_once('\n').unwrap_or((full.as_str(), "000"));
+                let status_code: u16 = status_line.trim().parse().unwrap_or(0);
+
+                if status_code == 404 {
+                    return Ok(UpdateInfo {
+                        current_version: current_version.clone(),
+                        latest_version: current_version,
+                        release_url: "https://github.com/DttHiper/Pagery/releases".to_string(),
+                        release_notes: String::new(),
+                        has_update: false,
+                        download_url: None,
+                        asset_name: None,
+                        asset_size: None,
+                    });
+                }
+
+                if status_code == 200 {
+                    if let Ok(parsed) = parse_release_payload(body, &current_version) {
+                        return Ok(parsed);
+                    }
+                }
+            }
+        }
     }
 
-    let full = String::from_utf8(output.stdout)
-        .map_err(|e| format!("Invalid UTF-8 response from GitHub: {e}"))?;
-    let (body, status_line) = full.rsplit_once('\n').unwrap_or((full.as_str(), "000"));
-    let status_code: u16 = status_line.trim().parse().unwrap_or(0);
-
-    if status_code == 404 {
-        return Ok(UpdateInfo {
-            current_version: current_version.clone(),
-            latest_version: current_version,
-            release_url: "https://github.com/DttHiper/Pagery/releases".to_string(),
-            release_notes: String::new(),
-            has_update: false,
-            download_url: None,
-            asset_name: None,
-            asset_size: None,
-        });
-    }
-
-    if status_code != 200 {
-        return Err(format!("GitHub API returned HTTP {status_code}"));
-    }
-
-    parse_release_payload(body, &current_version)
+    // Fallback to web redirect (exempt from GitHub REST API 60 req/hr IP rate limit)
+    fetch_latest_via_web_redirect(&current_version)
 }
 
 /// Downloads the release asset, installs it over the current app bundle, and relaunches.
@@ -745,5 +916,45 @@ mod tests {
         assert_eq!(parse_curl_percent("#### 12.4%\r######## 45.6%"), Some(46));
         assert_eq!(parse_curl_percent("100.0%"), Some(100));
         assert_eq!(parse_curl_percent("no percent here"), None);
+    }
+
+    #[test]
+    fn fallback_web_redirect_helpers_parse_tag_headers_and_assets() {
+        assert_eq!(
+            parse_tag_from_release_url("https://github.com/DttHiper/Pagery/releases/tag/v1.3.5"),
+            Some("v1.3.5".to_string())
+        );
+        assert_eq!(
+            parse_tag_from_release_url(
+                "https://github.com/DttHiper/Pagery/releases/tag/v1.3.5?foo=bar"
+            ),
+            Some("v1.3.5".to_string())
+        );
+        assert_eq!(
+            parse_tag_from_release_url("https://github.com/DttHiper/Pagery/releases"),
+            None
+        );
+
+        let headers = "HTTP/2 302 \r\ncontent-length: 0\r\n\r\nHTTP/2 200 \r\nContent-Length: 7456789\r\n";
+        assert_eq!(parse_content_length(headers), Some(7_456_789));
+
+        let mac_info = build_fallback_update_info("v1.3.5", "1.3.4", "macos", Some(7_456_789));
+        assert!(mac_info.has_update);
+        assert_eq!(mac_info.latest_version, "1.3.5");
+        assert_eq!(mac_info.asset_name.as_deref(), Some("Pagery.dmg"));
+        assert_eq!(
+            mac_info.download_url.as_deref(),
+            Some("https://github.com/DttHiper/Pagery/releases/download/v1.3.5/Pagery.dmg")
+        );
+        assert_eq!(mac_info.asset_size, Some(7_456_789));
+
+        let win_info = build_fallback_update_info("v1.3.5", "1.3.4", "windows", None);
+        assert_eq!(win_info.asset_name.as_deref(), Some("Pagery-Windows-x64.zip"));
+        assert_eq!(
+            win_info.download_url.as_deref(),
+            Some(
+                "https://github.com/DttHiper/Pagery/releases/download/v1.3.5/Pagery-Windows-x64.zip"
+            )
+        );
     }
 }
