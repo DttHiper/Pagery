@@ -143,10 +143,7 @@ const PageryWorkspace: React.FC = () => {
           if (!manual && skipped === info.latestVersion) return;
           setAvailableUpdate(info);
         } else if (manual) {
-          showToast(
-            'success',
-            t('notifications.upToDate', { version: info.currentVersion }),
-          );
+          setAvailableUpdate(info);
         }
       } catch (err: unknown) {
         if (manual) {

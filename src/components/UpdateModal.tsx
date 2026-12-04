@@ -1,5 +1,12 @@
 import React from 'react';
-import { ArrowDownToLine, Clock, SkipForward, Sparkles, X } from 'lucide-react';
+import {
+  ArrowDownToLine,
+  CheckCircle2,
+  Clock,
+  SkipForward,
+  Sparkles,
+  X,
+} from 'lucide-react';
 import { useI18n } from '../i18n';
 import type { UpdateInfo } from '../lib/platform';
 
@@ -19,6 +26,47 @@ export const UpdateModal: React.FC<UpdateModalProps> = ({
   const { t } = useI18n();
 
   if (!updateInfo) return null;
+
+  if (!updateInfo.hasUpdate) {
+    return (
+      <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-xs">
+        <div className="w-full max-w-sm rounded-2xl border border-zinc-200 bg-white shadow-2xl dark:border-zinc-800 dark:bg-zinc-900">
+          <div className="flex items-center justify-between border-b border-zinc-200 px-5 py-3.5 dark:border-zinc-800">
+            <div className="flex items-center gap-2">
+              <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-emerald-500/15 text-emerald-600 dark:text-emerald-400">
+                <CheckCircle2 className="h-4 w-4" />
+              </div>
+              <h2 className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">
+                {t('updateModal.upToDateTitle')}
+              </h2>
+            </div>
+            <button
+              type="button"
+              onClick={onRemindLater}
+              className="rounded-md p-1 text-zinc-500 hover:bg-zinc-100 dark:hover:bg-zinc-800"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
+
+          <div className="space-y-4 p-5 text-center">
+            <p className="text-xs leading-relaxed text-zinc-600 dark:text-zinc-400">
+              {t('updateModal.upToDateSubtitle', {
+                version: updateInfo.currentVersion,
+              })}
+            </p>
+            <button
+              type="button"
+              onClick={onRemindLater}
+              className="inline-flex w-full items-center justify-center rounded-lg bg-indigo-600 px-4 py-2 text-xs font-semibold text-white transition hover:bg-indigo-500"
+            >
+              {t('updateModal.ok')}
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-xs">

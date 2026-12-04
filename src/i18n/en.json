@@ -131,6 +131,9 @@
   "updateModal": {
     "title": "Update Available",
     "subtitle": "A new version of Pagery is ready to download.",
+    "upToDateTitle": "No Updates Available",
+    "upToDateSubtitle": "You are already using the latest version of Pagery (v{version}).",
+    "ok": "OK",
     "currentVersion": "Current Version",
     "latestVersion": "Latest Version",
     "notesTitle": "Release Notes",
