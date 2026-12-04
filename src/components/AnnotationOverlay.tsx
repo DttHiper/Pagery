@@ -480,7 +480,6 @@ export const AnnotationOverlay: React.FC<AnnotationOverlayProps> = ({
       ink = sampleCanvasTextColor(pdfCanvasRef.current, rectCss, bg, dpr);
     }
     const id = uid('smart');
-    const pad = 1;
     const isVertical = span.textRotation === 90 || span.textRotation === 270;
     const origReadingW = isVertical ? span.height : span.width;
     const calibratedSize = calibrateInlineFontSize(
@@ -498,15 +497,15 @@ export const AnnotationOverlay: React.FC<AnnotationOverlayProps> = ({
       span.bold,
       span.italic,
     );
-    const neededReadingW = Math.max(origReadingW + pad * 2, measuredW + pad * 2 + 4);
+    const neededReadingW = Math.max(origReadingW, measuredW + 2);
     const neededCrossH = Math.max(
-      (isVertical ? span.width : span.height) + pad * 2,
-      calibratedSize * 1.32,
+      isVertical ? span.width : span.height,
+      calibratedSize * 1.15,
     );
     const width = isVertical ? neededCrossH : neededReadingW;
     const height = isVertical ? neededReadingW : neededCrossH;
-    const x = Math.max(0, Math.min(visualWidth - width, span.x - pad));
-    const y = Math.max(0, Math.min(visualHeight - height, span.y - pad));
+    const x = Math.max(0, Math.min(visualWidth - width, span.x));
+    const y = Math.max(0, Math.min(visualHeight - height, span.y));
     freshDirectEditIdRef.current = id;
     onAddAnnotation({
       id,
@@ -757,6 +756,7 @@ export const AnnotationOverlay: React.FC<AnnotationOverlayProps> = ({
             type="button"
             onMouseEnter={() => setHoveredSpanId(span.id)}
             onMouseLeave={() => setHoveredSpanId(null)}
+            onPointerDown={(e) => e.stopPropagation()}
             onClick={(e) => {
               e.stopPropagation();
               handleSmartSpanClick(span);
@@ -807,8 +807,9 @@ export const AnnotationOverlay: React.FC<AnnotationOverlayProps> = ({
           const innerW = (isVertical ? ann.height : ann.width) * zoom;
           const innerH = (isVertical ? ann.width : ann.height) * zoom;
           const innerPad = isInlineDirect
-            ? `${1 * zoom}px`
+            ? '0px'
             : `${2 * zoom}px ${3 * zoom}px`;
+          const innerLineHeight = isInlineDirect ? 1.12 : 1.25;
           const resolvedFamily = cssFontFamily(ann.fontFamily ?? 'sans');
           return (
             <div
@@ -901,7 +902,7 @@ export const AnnotationOverlay: React.FC<AnnotationOverlayProps> = ({
                       fontSize: ann.fontSize * zoom,
                       fontFamily: resolvedFamily,
                       fontStyle: ann.italic ? 'italic' : 'normal',
-                      lineHeight: 1.25,
+                      lineHeight: innerLineHeight,
                       whiteSpace:
                         isInlineDirect && !ann.text.includes('\n') ? 'pre' : 'pre-wrap',
                       color: ann.color,
@@ -917,7 +918,7 @@ export const AnnotationOverlay: React.FC<AnnotationOverlayProps> = ({
                       fontSize: ann.fontSize * zoom,
                       fontFamily: resolvedFamily,
                       fontStyle: ann.italic ? 'italic' : 'normal',
-                      lineHeight: 1.25,
+                      lineHeight: innerLineHeight,
                       whiteSpace:
                         isInlineDirect && !ann.text.includes('\n') ? 'pre' : 'pre-wrap',
                       color: ann.color,

@@ -155,7 +155,7 @@ describe('buildSmartTextSpans', () => {
       false,
       false,
     );
-    expect(calibrated).toBeGreaterThanOrEqual(12 * 0.78);
+    expect(calibrated).toBeGreaterThanOrEqual(12 * 0.72);
     expect(calibrated).toBeLessThanOrEqual(12);
   });
 });

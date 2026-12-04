@@ -362,9 +362,9 @@ function drawTextAnnotation(
   const textRot = ann.textRotation ?? 0;
   const isVertical = textRot === 90 || textRot === 270;
   const boxLocalW = isVertical ? ann.height : ann.width;
-  const paddingX = ann.originalSpan ? 1 : 3;
-  const paddingY = ann.originalSpan ? 1 : 2;
-  const lineHeight = ann.fontSize * 1.25;
+  const paddingX = ann.originalSpan ? 0 : 3;
+  const paddingY = ann.originalSpan ? 0 : 2;
+  const lineHeight = ann.fontSize * (ann.originalSpan ? 1.12 : 1.25);
   const lines =
     ann.originalSpan && !ann.text.includes('\n')
       ? [ann.text]

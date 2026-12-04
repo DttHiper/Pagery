@@ -120,7 +120,7 @@ export function detectFontStyle(
   ) {
     fontFamily = 'mono';
   } else if (
-    /times|(?<!sans-)serif|georgia|garamond|cambria|palatino|cmr|cmmi|cmbx|cmti|cmsy|lmroman|nimbus\s?rom|minion|charter|bookman|century/.test(
+    /times|(?<!sans-)serif|georgia|garamond|cambria|palatino|cmr|cmmi|cmbx|cmti|cmsy|lmroman|nimbus\s?rom|minion|charter|bookman|century|roman|caladea|libertine|stix|symbol|tnr/.test(
       combined,
     )
   ) {
@@ -547,13 +547,15 @@ export function calibrateInlineFontSize(
   bold = false,
   italic = false,
 ): number {
-  if (!text || targetWidth <= 0) return Math.max(8, Math.round(originalFontSize * 10) / 10);
+  if (!text || targetWidth <= 0) {
+    return Math.max(6, Math.round(originalFontSize * 20) / 20);
+  }
   const measured = measureCssTextWidth(text, originalFontSize, fontFamily, bold, italic);
-  if (measured <= targetWidth * 1.01) {
-    return Math.max(6, Math.round(originalFontSize * 10) / 10);
+  if (measured <= 0 || measured <= targetWidth * 1.005) {
+    return Math.max(6, Math.round(originalFontSize * 20) / 20);
   }
   const ratio = targetWidth / measured;
   const scaled = originalFontSize * ratio;
-  const minAllowed = Math.max(6, originalFontSize * 0.78);
-  return Math.round(Math.max(minAllowed, scaled) * 10) / 10;
+  const minAllowed = Math.max(6, originalFontSize * 0.72);
+  return Math.round(Math.max(minAllowed, scaled) * 20) / 20;
 }

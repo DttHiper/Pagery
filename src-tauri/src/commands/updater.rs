@@ -1,4 +1,5 @@
 use serde::{Deserialize, Serialize};
+#[cfg(any(target_os = "macos", test))]
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use tauri::Emitter;

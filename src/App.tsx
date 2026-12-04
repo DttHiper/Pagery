@@ -125,6 +125,22 @@ const PageryWorkspace: React.FC = () => {
     }
   }, [theme]);
 
+  // Preload bundled local Noto fonts so inline text width calibration uses exact font metrics on first click
+  useEffect(() => {
+    if (typeof document === 'undefined' || !('fonts' in document)) return;
+    const specs = [
+      '400 12px "Noto Sans"',
+      '700 12px "Noto Sans"',
+      'italic 400 12px "Noto Sans"',
+      '400 12px "Noto Serif"',
+      '700 12px "Noto Serif"',
+      'italic 400 12px "Noto Serif"',
+      '400 12px "Noto Sans Mono"',
+      '700 12px "Noto Sans Mono"',
+    ];
+    Promise.all(specs.map((s) => document.fonts.load(s))).catch(() => {});
+  }, []);
+
   // Load persisted signatures on mount
   useEffect(() => {
     loadSavedSignatures()
