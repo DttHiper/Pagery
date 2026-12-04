@@ -1,4 +1,4 @@
-# Pagery (v0.1.1)
+# Pagery (v1.0.0)
 
 **Pagery** is an open-source, 100% local, offline desktop PDF editor built with **Tauri v2 (Rust)**, **React**, **TypeScript**, **Vite**, and **Tailwind CSS**. Every PDF operation — viewing, editing, signing, merging, and exporting — executes completely offline on your machine with zero cloud uploads and zero telemetry.
 
@@ -42,6 +42,8 @@
 | `Ctrl/Cmd + Z` | Undo |
 | `Ctrl/Cmd + Shift + Z` | Redo |
 | `Ctrl/Cmd + Wheel` | Zoom in / out |
+| `Ctrl/Cmd + +` / `-` | Zoom in / out |
+| `Ctrl/Cmd + 0` | Fit Width |
 | `V` | Select tool |
 | `T` | Text Box tool |
 | `E` | Smart Text Edit tool |

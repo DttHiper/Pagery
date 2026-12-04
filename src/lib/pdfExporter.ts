@@ -19,7 +19,7 @@ import {
   normalizeRotation,
   uiPointToPdfPoint,
   uiRectToPdfRect,
-  uiTextBaselineToPdf,
+  uiRotatedTextBaselineToPdf,
 } from './pdfCoordinates';
 
 export interface FontBytePair {
@@ -116,12 +116,20 @@ function wrapTextLines(
 }
 
 function getEffectiveBox(page: PDFPage): PdfBox {
-  const box = page.getCropBox() ?? page.getMediaBox();
+  const media = page.getMediaBox();
+  const crop = page.getCropBox() ?? media;
+  const x1 = Math.max(media.x, crop.x);
+  const y1 = Math.max(media.y, crop.y);
+  const x2 = Math.min(media.x + media.width, crop.x + crop.width);
+  const y2 = Math.min(media.y + media.height, crop.y + crop.height);
+  if (x2 > x1 && y2 > y1) {
+    return { x: x1, y: y1, width: x2 - x1, height: y2 - y1 };
+  }
   return {
-    x: box.x,
-    y: box.y,
-    width: Math.max(1, box.width),
-    height: Math.max(1, box.height),
+    x: media.x,
+    y: media.y,
+    width: Math.max(1, media.width),
+    height: Math.max(1, media.height),
   };
 }
 
@@ -267,28 +275,38 @@ function drawTextAnnotation(
   }
 
   const font = ann.bold ? boldFont : regularFont;
-  const paddingX = 4;
-  const paddingY = 4;
+  const textRot = ann.textRotation ?? 0;
+  const isVertical = textRot === 90 || textRot === 270;
+  const boxLocalW = isVertical ? ann.height : ann.width;
+  const paddingX = 3;
+  const paddingY = 2;
   const lineHeight = ann.fontSize * 1.25;
   const lines = wrapTextLines(
     ann.text,
     font,
     ann.fontSize,
-    Math.max(12, ann.width - paddingX * 2),
+    Math.max(12, boxLocalW - paddingX * 2),
   );
   const textColor = hexToRgb(ann.color);
 
   lines.forEach((line, idx) => {
     if (!line) return;
-    const baselineV = ann.y + paddingY + ann.fontSize * 0.88 + idx * lineHeight;
+    const lv = paddingY + ann.fontSize * 0.88 + idx * lineHeight;
     const lineWidth = font.widthOfTextAtSize(line, ann.fontSize);
-    let u = ann.x + paddingX;
+    let lu = paddingX;
     if (ann.align === 'center') {
-      u = ann.x + Math.max(paddingX, (ann.width - lineWidth) / 2);
+      lu = Math.max(paddingX, (boxLocalW - lineWidth) / 2);
     } else if (ann.align === 'right') {
-      u = ann.x + Math.max(paddingX, ann.width - paddingX - lineWidth);
+      lu = Math.max(paddingX, boxLocalW - paddingX - lineWidth);
     }
-    const pos = uiTextBaselineToPdf(u, baselineV, cropBox, rotation);
+    const pos = uiRotatedTextBaselineToPdf(
+      lu,
+      lv,
+      { x: ann.x, y: ann.y, width: ann.width, height: ann.height },
+      textRot,
+      cropBox,
+      rotation,
+    );
     page.drawText(line, {
       x: pos.x,
       y: pos.y,

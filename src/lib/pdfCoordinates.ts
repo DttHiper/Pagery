@@ -104,6 +104,50 @@ export function uiTextBaselineToPdf(
   return { x: pt.x, y: pt.y, rotateDegrees: rotation };
 }
 
+/**
+ * Maps a point (lu, lv) inside a text box's upright local coordinate system
+ * (lu along reading direction, lv downward across lines) into visual page
+ * coordinates (u, v) for any clockwise visual textRotation (0 / 90 / 180 / 270).
+ */
+export function localTextPointToVisual(
+  lu: number,
+  lv: number,
+  box: { x: number; y: number; width: number; height: number },
+  textRotation: Rotation,
+): { u: number; v: number } {
+  switch (textRotation) {
+    case 0:
+      return { u: box.x + lu, v: box.y + lv };
+    case 90:
+      return { u: box.x + box.width - lv, v: box.y + lu };
+    case 180:
+      return { u: box.x + box.width - lu, v: box.y + box.height - lv };
+    case 270:
+      return { u: box.x + lv, v: box.y + box.height - lu };
+  }
+}
+
+/**
+ * Converts a local baseline point (lu, lv) inside a rotated TextAnnotation box
+ * into raw PDF drawText coordinates and raw PDF CCW rotation angle.
+ */
+export function uiRotatedTextBaselineToPdf(
+  lu: number,
+  lv: number,
+  box: { x: number; y: number; width: number; height: number },
+  textRotation: Rotation,
+  cropBox: PdfBox,
+  pageRotation: Rotation,
+): { x: number; y: number; rotateDegrees: Rotation } {
+  const vis = localTextPointToVisual(lu, lv, box, textRotation);
+  const pt = uiPointToPdfPoint(vis.u, vis.v, cropBox, pageRotation);
+  return {
+    x: pt.x,
+    y: pt.y,
+    rotateDegrees: normalizeRotation(pageRotation - textRotation),
+  };
+}
+
 function rotatePointInVisualSpace(
   x: number,
   y: number,
@@ -153,7 +197,22 @@ export function rotateAnnotation(
   delta: 90 | 270,
 ): Annotation {
   switch (ann.type) {
-    case 'text':
+    case 'text': {
+      const box = rotateBoxInVisualSpace(
+        ann.x,
+        ann.y,
+        ann.width,
+        ann.height,
+        oldVisualWidth,
+        oldVisualHeight,
+        delta,
+      );
+      return {
+        ...ann,
+        ...box,
+        textRotation: normalizeRotation((ann.textRotation ?? 0) + delta),
+      };
+    }
     case 'highlight':
     case 'rect':
     case 'whiteout':

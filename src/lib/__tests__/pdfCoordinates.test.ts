@@ -1,11 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import {
   getVisualPageSize,
+  localTextPointToVisual,
   normalizeRotation,
   pdfPointToUiPoint,
   rotateAnnotation,
   uiPointToPdfPoint,
   uiRectToPdfRect,
+  uiRotatedTextBaselineToPdf,
   uiTextBaselineToPdf,
 } from '../pdfCoordinates';
 import type { PdfBox, Rotation, TextAnnotation } from '../../types/pdf';
@@ -107,9 +109,51 @@ describe('pdfCoordinates', () => {
       bold: false,
     };
     const cw = rotateAnnotation(ann, 600, 800, 90) as TextAnnotation;
-    expect(cw).toMatchObject({ x: 710, y: 100, width: 40, height: 120 });
+    expect(cw).toMatchObject({
+      x: 710,
+      y: 100,
+      width: 40,
+      height: 120,
+      textRotation: 90,
+    });
 
     const back = rotateAnnotation(cw, 800, 600, 270) as TextAnnotation;
-    expect(back).toMatchObject({ x: 100, y: 50, width: 120, height: 40 });
+    expect(back).toMatchObject({
+      x: 100,
+      y: 50,
+      width: 120,
+      height: 40,
+      textRotation: 0,
+    });
+  });
+
+  it('maps localTextPointToVisual and uiRotatedTextBaselineToPdf across all 16 pageRotation x textRotation combinations', () => {
+    const rotations: Rotation[] = [0, 90, 180, 270];
+    const box = { x: 100, y: 120, width: 160, height: 80 };
+
+    for (const pageRot of rotations) {
+      for (const textRot of rotations) {
+        const lu = 12;
+        const lv = 18;
+        const vis = localTextPointToVisual(lu, lv, box, textRot);
+        expect(vis.u).toBeGreaterThanOrEqual(box.x);
+        expect(vis.u).toBeLessThanOrEqual(box.x + box.width);
+        expect(vis.v).toBeGreaterThanOrEqual(box.y);
+        expect(vis.v).toBeLessThanOrEqual(box.y + box.height);
+
+        const mapped = uiRotatedTextBaselineToPdf(
+          lu,
+          lv,
+          box,
+          textRot,
+          offsetBox,
+          pageRot,
+        );
+        const back = pdfPointToUiPoint(mapped.x, mapped.y, offsetBox, pageRot);
+        expect(back.u).toBeCloseTo(vis.u, 6);
+        expect(back.v).toBeCloseTo(vis.v, 6);
+        expect(mapped.rotateDegrees).toBe(normalizeRotation(pageRot - textRot));
+      }
+    }
   });
 });

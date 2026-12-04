@@ -10,6 +10,7 @@ import {
 import { useI18n } from '../i18n';
 import type {
   Annotation,
+  Rotation,
   ShapeVariant,
   TextAlign,
   ToolDefaults,
@@ -130,7 +131,50 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
       </div>
 
       {selectedAnnotation?.type === 'text' && (
-        <div className="border-t border-zinc-200 pt-2.5 dark:border-zinc-800">
+        <div className="space-y-2.5 border-t border-zinc-200 pt-2.5 dark:border-zinc-800">
+          <div>
+            <label className={labelCls}>{t('properties.textRotation')}</label>
+            <div className="grid grid-cols-4 gap-1">
+              {([0, 90, 180, 270] as Rotation[]).map((deg) => {
+                const current = selectedAnnotation.textRotation ?? 0;
+                return (
+                  <button
+                    key={deg}
+                    type="button"
+                    onClick={() => {
+                      if (current === deg) return;
+                      const wasVertical = current === 90 || current === 270;
+                      const willBeVertical = deg === 90 || deg === 270;
+                      if (wasVertical !== willBeVertical) {
+                        const cx =
+                          selectedAnnotation.x + selectedAnnotation.width / 2;
+                        const cy =
+                          selectedAnnotation.y + selectedAnnotation.height / 2;
+                        const nextW = selectedAnnotation.height;
+                        const nextH = selectedAnnotation.width;
+                        onUpdateSelected({
+                          textRotation: deg,
+                          width: nextW,
+                          height: nextH,
+                          x: Math.max(0, cx - nextW / 2),
+                          y: Math.max(0, cy - nextH / 2),
+                        });
+                      } else {
+                        onUpdateSelected({ textRotation: deg });
+                      }
+                    }}
+                    className={`rounded border py-1 text-[11px] font-medium ${
+                      current === deg
+                        ? 'border-indigo-500 bg-indigo-500/15 text-indigo-600 dark:text-indigo-300'
+                        : 'border-zinc-300 text-zinc-600 dark:border-zinc-700 dark:text-zinc-400'
+                    }`}
+                  >
+                    {deg}°
+                  </button>
+                );
+              })}
+            </div>
+          </div>
           <div className="flex items-center justify-between">
             <span className="text-xs text-zinc-700 dark:text-zinc-300">
               {t('properties.backgroundPatch')}

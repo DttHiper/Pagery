@@ -1,9 +1,12 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { PDFDocument, StandardFonts, degrees } from 'pdf-lib';
+import * as pdfjs from 'pdfjs-dist/legacy/build/pdf.mjs';
 import { describe, expect, it } from 'vitest';
 import { exportDocumentToPdf, extractPagesToPdf } from '../pdfExporter';
-import type { Annotation, PageEntry, PdfSource } from '../../types/pdf';
+import { buildSmartTextSpans, type RawTextContentItem } from '../pdfViewer';
+import { normalizeRotation } from '../pdfCoordinates';
+import type { Annotation, PageEntry, PdfSource, Rotation } from '../../types/pdf';
 
 const FONTS_DIR = path.resolve(__dirname, '../../assets/fonts');
 const REGULAR_FONT = new Uint8Array(
@@ -169,5 +172,132 @@ describe('pdfExporter integration with synthetic PDFs', () => {
     expect(extractedDoc.getPageCount()).toBe(2);
     expect(extractedDoc.getPage(0).getRotation().angle).toBe(90);
     expect(extractedDoc.getPage(1).getRotation().angle).toBe(270);
+  });
+
+  it('round-trips Smart Text Edit on 0°/90°/180°/270° rotated pages with CropBox offsets and extra in-app rotation', async () => {
+    const srcDoc = await PDFDocument.create();
+    const helvetica = await srcDoc.embedFont(StandardFonts.Helvetica);
+    const rotations: Rotation[] = [0, 90, 180, 270];
+
+    for (const rot of rotations) {
+      const p = srcDoc.addPage([600, 800]);
+      p.setCropBox(24, 24, 552, 752);
+      p.setRotation(degrees(rot));
+      p.drawText(`Rotation ${rot} deg`, { x: 60, y: 700, size: 18, font: helvetica });
+    }
+    const srcBytes = await srcDoc.save();
+    const proxy = await pdfjs.getDocument({ data: srcBytes.slice(), verbosity: 0 }).promise;
+
+    const source: PdfSource = { id: 's-rot', name: 'rotated.pdf', bytes: srcBytes };
+    // Simulate original rotation + an extra in-app 90° rotation on page 1 (90° -> 180°)
+    const extraRots: Rotation[] = [0, 90, 0, 0];
+    const pages: PageEntry[] = rotations.map((rot, idx) => ({
+      id: `rpg-${idx}`,
+      sourceId: 's-rot',
+      sourcePageIndex: idx,
+      originalRotation: rot,
+      extraRotation: extraRots[idx],
+      cropBox: { x: 24, y: 24, width: 552, height: 752 },
+    }));
+
+    const annotationsByPage: Record<string, Annotation[]> = {};
+    const expectedAfterExport: Array<{
+      x: number;
+      y: number;
+      width: number;
+      height: number;
+      textRotation: Rotation;
+      replacement: string;
+    }> = [];
+
+    for (let i = 0; i < pages.length; i += 1) {
+      const entry = pages[i];
+      const effRot = normalizeRotation(entry.originalRotation + entry.extraRotation);
+      const pdfPage = await proxy.getPage(i + 1);
+      const vp = pdfPage.getViewport({ scale: 1, rotation: effRot });
+      const tc = await pdfPage.getTextContent();
+      const spans = buildSmartTextSpans(
+        tc.items.filter((it): it is typeof it & RawTextContentItem => 'str' in it),
+        vp.transform,
+      );
+
+      expect(spans).toHaveLength(1);
+      const span = spans[0];
+      expect(span.x).toBeGreaterThanOrEqual(0);
+      expect(span.y).toBeGreaterThanOrEqual(0);
+      expect(span.x + span.width).toBeLessThanOrEqual(vp.width + 1);
+      expect(span.y + span.height).toBeLessThanOrEqual(vp.height + 1);
+      expect(span.textRotation).toBe(effRot);
+
+      const pad = 2;
+      const isVertical = span.textRotation === 90 || span.textRotation === 270;
+      const width = isVertical ? Math.max(18, span.width + pad * 2) : Math.max(40, span.width + pad * 4);
+      const height = isVertical ? Math.max(40, span.height + pad * 4) : Math.max(18, span.height + pad * 2);
+      const replacement = `Türkçe-${effRot}`;
+
+      annotationsByPage[entry.id] = [
+        {
+          id: `smart-${i}`,
+          pageId: entry.id,
+          type: 'text',
+          x: Math.max(0, span.x - pad),
+          y: Math.max(0, span.y - pad),
+          width,
+          height,
+          text: replacement,
+          fontSize: Math.round(span.fontSize),
+          color: '#111827',
+          align: 'left',
+          bold: false,
+          backgroundColor: '#ffffff',
+          textRotation: span.textRotation,
+        },
+      ];
+      expectedAfterExport.push({
+        x: span.x,
+        y: span.y,
+        width: span.width,
+        height: span.height,
+        textRotation: span.textRotation,
+        replacement,
+      });
+    }
+
+    const exportedBytes = await exportDocumentToPdf({
+      sources: { 's-rot': source },
+      pages,
+      annotationsByPage,
+      fontBytes: { regular: REGULAR_FONT, bold: BOLD_FONT },
+    });
+
+    const exportedProxy = await pdfjs.getDocument({ data: exportedBytes.slice(), verbosity: 0 }).promise;
+    expect(exportedProxy.numPages).toBe(4);
+
+    for (let i = 0; i < 4; i += 1) {
+      const pdfPage = await exportedProxy.getPage(i + 1);
+      const vp = pdfPage.getViewport({ scale: 1, rotation: pdfPage.rotate });
+      const tc = await pdfPage.getTextContent();
+      const spans = buildSmartTextSpans(
+        tc.items.filter((it): it is typeof it & RawTextContentItem => 'str' in it),
+        vp.transform,
+      );
+      const editedSpan = spans.find((s) => s.text.includes(expectedAfterExport[i].replacement));
+      const exp = expectedAfterExport[i];
+      expect(editedSpan).toBeDefined();
+      expect(editedSpan!.textRotation).toBe(exp.textRotation);
+      if (exp.textRotation === 0) {
+        expect(Math.abs(editedSpan!.x - exp.x)).toBeLessThan(8);
+        expect(Math.abs(editedSpan!.y - exp.y)).toBeLessThan(8);
+      } else if (exp.textRotation === 90) {
+        expect(Math.abs(editedSpan!.x + editedSpan!.width - (exp.x + exp.width))).toBeLessThan(8);
+        expect(Math.abs(editedSpan!.y - exp.y)).toBeLessThan(8);
+      } else if (exp.textRotation === 180) {
+        expect(Math.abs(editedSpan!.x + editedSpan!.width - (exp.x + exp.width))).toBeLessThan(8);
+        expect(Math.abs(editedSpan!.y + editedSpan!.height - (exp.y + exp.height))).toBeLessThan(8);
+      } else {
+        expect(Math.abs(editedSpan!.x - exp.x)).toBeLessThan(8);
+        expect(Math.abs(editedSpan!.y + editedSpan!.height - (exp.y + exp.height))).toBeLessThan(8);
+      }
+    }
   });
 });

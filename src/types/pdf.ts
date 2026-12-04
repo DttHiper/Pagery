@@ -54,6 +54,7 @@ export interface TextAnnotation extends BaseAnnotation {
   align: TextAlign;
   bold: boolean;
   backgroundColor?: string;
+  textRotation?: Rotation;
 }
 
 export interface RectLikeAnnotation extends BaseAnnotation {
@@ -145,6 +146,7 @@ export interface TextSpanBox {
   width: number;
   height: number;
   fontSize: number;
+  textRotation: Rotation;
 }
 
 export type ShapeVariant = 'rect' | 'line' | 'arrow' | 'whiteout';

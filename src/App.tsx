@@ -146,7 +146,10 @@ const PageryWorkspace: React.FC = () => {
         }));
 
         if (mode === 'open') {
-          setProxies({ [sourceId]: proxy });
+          setProxies((prev) => {
+            Object.values(prev).forEach((p) => p.destroy().catch(() => {}));
+            return { [sourceId]: proxy };
+          });
           dispatch({
             type: 'OPEN_DOCUMENT',
             source: { id: sourceId, name, bytes },
@@ -353,6 +356,28 @@ const PageryWorkspace: React.FC = () => {
                 ctx.moveTo(ann.x1, ann.y1);
                 ctx.lineTo(ann.x2, ann.y2);
                 ctx.stroke();
+                if (ann.type === 'arrow') {
+                  const dx = ann.x2 - ann.x1;
+                  const dy = ann.y2 - ann.y1;
+                  const len = Math.hypot(dx, dy);
+                  if (len > 2) {
+                    const angle = Math.atan2(dy, dx);
+                    const headLen = Math.min(len * 0.45, Math.max(8, ann.strokeWidth * 4.5));
+                    const spread = Math.PI / 6.5;
+                    ctx.beginPath();
+                    ctx.moveTo(ann.x2, ann.y2);
+                    ctx.lineTo(
+                      ann.x2 - headLen * Math.cos(angle - spread),
+                      ann.y2 - headLen * Math.sin(angle - spread),
+                    );
+                    ctx.moveTo(ann.x2, ann.y2);
+                    ctx.lineTo(
+                      ann.x2 - headLen * Math.cos(angle + spread),
+                      ann.y2 - headLen * Math.sin(angle + spread),
+                    );
+                    ctx.stroke();
+                  }
+                }
               } else if (ann.type === 'draw' && ann.points.length >= 2) {
                 ctx.globalAlpha = ann.opacity;
                 ctx.strokeStyle = ann.color;
@@ -371,17 +396,33 @@ const PageryWorkspace: React.FC = () => {
                   ctx.fillStyle = ann.backgroundColor;
                   ctx.fillRect(ann.x, ann.y, ann.width, ann.height);
                 }
+                const textRot = ann.textRotation ?? 0;
+                const isVertical = textRot === 90 || textRot === 270;
+                const localW = isVertical ? ann.height : ann.width;
+                const localH = isVertical ? ann.width : ann.height;
+                ctx.save();
+                ctx.translate(ann.x + ann.width / 2, ann.y + ann.height / 2);
+                ctx.rotate((textRot * Math.PI) / 180);
+                ctx.translate(-localW / 2, -localH / 2);
                 ctx.fillStyle = ann.color;
                 ctx.font = `${ann.bold ? 'bold ' : ''}${ann.fontSize}px "Noto Sans", sans-serif`;
                 const lines = ann.text.split('\n');
                 lines.forEach((line, idx) => {
+                  const lw = ctx.measureText(line).width;
+                  let lx = 3;
+                  if (ann.align === 'center') {
+                    lx = Math.max(3, (localW - lw) / 2);
+                  } else if (ann.align === 'right') {
+                    lx = Math.max(3, localW - 3 - lw);
+                  }
                   ctx.fillText(
                     line,
-                    ann.x + 4,
-                    ann.y + 4 + ann.fontSize * 0.88 + idx * ann.fontSize * 1.25,
-                    ann.width - 8,
+                    lx,
+                    2 + ann.fontSize * 0.88 + idx * ann.fontSize * 1.25,
+                    Math.max(12, localW - 6),
                   );
                 });
+                ctx.restore();
               } else if (ann.type === 'signature') {
                 const img = new Image();
                 await new Promise<void>((resolve) => {
@@ -465,6 +506,23 @@ const PageryWorkspace: React.FC = () => {
       if (mod && e.key.toLowerCase() === 'z' && !isTyping) {
         e.preventDefault();
         dispatch({ type: e.shiftKey ? 'REDO' : 'UNDO' });
+        return;
+      }
+      if (mod && (e.key === '=' || e.key === '+') && !isTyping) {
+        e.preventDefault();
+        setZoomMode('custom');
+        setZoom((z) => Math.min(4, Math.round((z + 0.15) * 100) / 100));
+        return;
+      }
+      if (mod && e.key === '-' && !isTyping) {
+        e.preventDefault();
+        setZoomMode('custom');
+        setZoom((z) => Math.max(0.25, Math.round((z - 0.15) * 100) / 100));
+        return;
+      }
+      if (mod && e.key === '0' && !isTyping) {
+        e.preventDefault();
+        setZoomMode('fitWidth');
         return;
       }
       if (isTyping) return;

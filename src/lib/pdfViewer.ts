@@ -97,73 +97,137 @@ export async function extractPagesMetadata(
   return pages;
 }
 
-/**
- * Extracts clickable merged text runs from a PDF.js page in unscaled visual
- * top-left coordinates matching the given effective rotation.
- */
-export async function extractSmartTextSpans(
-  page: PDFPageProxy,
-  rotation: Rotation,
-): Promise<TextSpanBox[]> {
-  const viewport = page.getViewport({ scale: 1, rotation });
-  const textContent = await page.getTextContent();
+export interface RawTextContentItem {
+  str: string;
+  transform: number[];
+  width: number;
+  height: number;
+}
 
-  interface RawRun {
+function quantizeAngleToRotation(rad: number): Rotation {
+  const deg = (rad * 180) / Math.PI;
+  const snapped = Math.round(deg / 90) * 90;
+  return normalizeRotation(snapped);
+}
+
+/**
+ * Transforms raw PDF.js text content items into merged, clickable visual
+ * bounding boxes in unscaled top-left viewport coordinates, accurately handling
+ * all page rotations (0 / 90 / 180 / 270), rotated text runs, and CropBox offsets.
+ */
+export function buildSmartTextSpans(
+  items: ReadonlyArray<RawTextContentItem>,
+  viewportTransform: number[],
+): TextSpanBox[] {
+  interface OrientedRun {
     text: string;
     x: number;
     y: number;
     width: number;
     height: number;
     fontSize: number;
-    baselineY: number;
+    textRotation: Rotation;
+    alongStart: number;
+    alongEnd: number;
+    perpBaseline: number;
   }
 
-  const rawRuns: RawRun[] = [];
-  for (const item of textContent.items) {
-    if (!('str' in item) || !item.str || !item.str.trim()) continue;
-    const tx = Util.transform(viewport.transform, item.transform);
-    const fontSize = Math.max(6, Math.hypot(tx[2], tx[3]) || item.height || 12);
-    const width = Math.max(4, item.width);
-    const height = Math.max(fontSize * 1.15, item.height || fontSize);
-    const baselineY = tx[5];
-    const x = tx[4];
-    const y = baselineY - fontSize * 0.88;
+  const runs: OrientedRun[] = [];
+  for (const item of items) {
+    if (!item.str || !item.str.trim()) continue;
+    const tx = Util.transform(viewportTransform, item.transform);
+    const lenX = Math.hypot(tx[0], tx[1]);
+    const lenY = Math.hypot(tx[2], tx[3]);
+    const fontSize = Math.max(6, lenY || lenX || item.height || 12);
 
-    rawRuns.push({
+    // Reading unit vector along baseline in visual viewport space
+    const ux = lenX > 1e-6 ? tx[0] / lenX : 1;
+    const uy = lenX > 1e-6 ? tx[1] / lenX : 0;
+
+    // Ascender ("up" from baseline) unit vector in visual viewport space
+    const vx = lenY > 1e-6 ? tx[2] / lenY : uy;
+    const vy = lenY > 1e-6 ? tx[3] / lenY : -ux;
+
+    const advance = Math.max(4, Math.abs(item.width));
+    const ascent = fontSize * 0.88;
+    const descent = fontSize * 0.22;
+
+    const ox = tx[4];
+    const oy = tx[5];
+
+    // 4 corners of the oriented glyph box in visual viewport coordinates
+    const c1x = ox - descent * vx;
+    const c1y = oy - descent * vy;
+    const c2x = ox + ascent * vx;
+    const c2y = oy + ascent * vy;
+    const c3x = c2x + advance * ux;
+    const c3y = c2y + advance * uy;
+    const c4x = c1x + advance * ux;
+    const c4y = c1y + advance * uy;
+
+    const minX = Math.min(c1x, c2x, c3x, c4x);
+    const maxX = Math.max(c1x, c2x, c3x, c4x);
+    const minY = Math.min(c1y, c2y, c3y, c4y);
+    const maxY = Math.max(c1y, c2y, c3y, c4y);
+
+    const textRotation = quantizeAngleToRotation(Math.atan2(uy, ux));
+    const alongStart = ox * ux + oy * uy;
+    const alongEnd = alongStart + advance;
+    const perpBaseline = ox * vx + oy * vy;
+
+    runs.push({
       text: item.str,
-      x,
-      y,
-      width,
-      height,
+      x: minX,
+      y: minY,
+      width: Math.max(4, maxX - minX),
+      height: Math.max(4, maxY - minY),
       fontSize,
-      baselineY,
+      textRotation,
+      alongStart,
+      alongEnd,
+      perpBaseline,
     });
   }
 
-  // Sort top-to-bottom, left-to-right, then merge contiguous runs on the same baseline
-  rawRuns.sort((a, b) => {
-    const dy = a.baselineY - b.baselineY;
-    if (Math.abs(dy) > 3) return dy;
-    return a.x - b.x;
+  // Group by orientation, then baseline line, then reading order along that line
+  runs.sort((a, b) => {
+    if (a.textRotation !== b.textRotation) {
+      return a.textRotation - b.textRotation;
+    }
+    const dPerp = b.perpBaseline - a.perpBaseline;
+    if (Math.abs(dPerp) > Math.max(3, Math.min(a.fontSize, b.fontSize) * 0.3)) {
+      return dPerp;
+    }
+    return a.alongStart - b.alongStart;
   });
 
-  const merged: TextSpanBox[] = [];
-  for (const run of rawRuns) {
+  const merged: Array<
+    TextSpanBox & { alongEnd: number; perpBaseline: number }
+  > = [];
+
+  for (const run of runs) {
     const prev = merged[merged.length - 1];
-    if (prev) {
-      const sameLine = Math.abs(prev.y + prev.fontSize * 0.88 - run.baselineY) <= Math.max(3, prev.fontSize * 0.3);
-      const gap = run.x - (prev.x + prev.width);
+    if (prev && prev.textRotation === run.textRotation) {
+      const sameLine =
+        Math.abs(prev.perpBaseline - run.perpBaseline) <=
+        Math.max(3, prev.fontSize * 0.3);
+      const gap = run.alongStart - prev.alongEnd;
       const similarSize = Math.abs(prev.fontSize - run.fontSize) <= 2.5;
       if (sameLine && similarSize && gap >= -4 && gap <= run.fontSize * 0.9) {
-        const spacer = gap > run.fontSize * 0.18 && !prev.text.endsWith(' ') && !run.text.startsWith(' ') ? ' ' : '';
+        const spacer =
+          gap > run.fontSize * 0.18 &&
+          !prev.text.endsWith(' ') &&
+          !run.text.startsWith(' ')
+            ? ' '
+            : '';
         prev.text = `${prev.text}${spacer}${run.text}`;
         const newRight = Math.max(prev.x + prev.width, run.x + run.width);
-        const newTop = Math.min(prev.y, run.y);
         const newBottom = Math.max(prev.y + prev.height, run.y + run.height);
         prev.x = Math.min(prev.x, run.x);
-        prev.y = newTop;
+        prev.y = Math.min(prev.y, run.y);
         prev.width = newRight - prev.x;
-        prev.height = newBottom - newTop;
+        prev.height = newBottom - prev.y;
+        prev.alongEnd = Math.max(prev.alongEnd, run.alongEnd);
         continue;
       }
     }
@@ -176,10 +240,37 @@ export async function extractSmartTextSpans(
       width: run.width,
       height: run.height,
       fontSize: Math.round(run.fontSize * 10) / 10,
+      textRotation: run.textRotation,
+      alongEnd: run.alongEnd,
+      perpBaseline: run.perpBaseline,
     });
   }
 
-  return merged;
+  return merged.map(({ alongEnd: _ae, perpBaseline: _pb, ...span }) => span);
+}
+
+/**
+ * Extracts clickable merged text runs from a PDF.js page in unscaled visual
+ * top-left coordinates matching the given effective rotation.
+ */
+export async function extractSmartTextSpans(
+  page: PDFPageProxy,
+  rotation: Rotation,
+): Promise<TextSpanBox[]> {
+  const viewport = page.getViewport({ scale: 1, rotation });
+  const textContent = await page.getTextContent();
+  const rawItems: RawTextContentItem[] = [];
+  for (const item of textContent.items) {
+    if ('str' in item) {
+      rawItems.push({
+        str: item.str,
+        transform: item.transform,
+        width: item.width,
+        height: item.height,
+      });
+    }
+  }
+  return buildSmartTextSpans(rawItems, viewport.transform);
 }
 
 /**

@@ -430,20 +430,30 @@ export const AnnotationOverlay: React.FC<AnnotationOverlayProps> = ({
     }
     const id = uid('smart');
     const pad = 2;
+    const isVertical = span.textRotation === 90 || span.textRotation === 270;
+    const width = isVertical
+      ? Math.max(18, span.width + pad * 2)
+      : Math.max(40, span.width + pad * 4);
+    const height = isVertical
+      ? Math.max(40, span.height + pad * 4)
+      : Math.max(18, span.height + pad * 2);
+    const x = Math.max(0, Math.min(visualWidth - width, span.x - pad));
+    const y = Math.max(0, Math.min(visualHeight - height, span.y - pad));
     onAddAnnotation({
       id,
       pageId,
       type: 'text',
-      x: Math.max(0, span.x - pad),
-      y: Math.max(0, span.y - pad),
-      width: Math.max(40, span.width + pad * 4),
-      height: Math.max(20, span.height + pad * 2),
+      x,
+      y,
+      width,
+      height,
       text: span.text,
       fontSize: Math.max(8, Math.round(span.fontSize)),
       color: '#111827',
       align: 'left',
       bold: false,
       backgroundColor: bg,
+      textRotation: span.textRotation,
     });
     setEditingTextId(id);
   };
@@ -451,6 +461,7 @@ export const AnnotationOverlay: React.FC<AnnotationOverlayProps> = ({
   const startMove = (e: React.PointerEvent, ann: Annotation) => {
     if (activeTool !== 'select' || editingTextId === ann.id) return;
     e.stopPropagation();
+    containerRef.current?.setPointerCapture(e.pointerId);
     onSelectAnnotation(ann.id);
     const pt = toPdfPoint(e.clientX, e.clientY);
     interactionRef.current = {
@@ -470,6 +481,7 @@ export const AnnotationOverlay: React.FC<AnnotationOverlayProps> = ({
     origBox: { x: number; y: number; width: number; height: number },
   ) => {
     e.stopPropagation();
+    containerRef.current?.setPointerCapture(e.pointerId);
     const pt = toPdfPoint(e.clientX, e.clientY);
     interactionRef.current = {
       mode: 'resize',
@@ -669,6 +681,11 @@ export const AnnotationOverlay: React.FC<AnnotationOverlayProps> = ({
 
         if (ann.type === 'text') {
           const isEditing = editingTextId === ann.id;
+          const textRot = ann.textRotation ?? 0;
+          const isVertical = textRot === 90 || textRot === 270;
+          const innerW = (isVertical ? ann.height : ann.width) * zoom;
+          const innerH = (isVertical ? ann.width : ann.height) * zoom;
+          const innerPad = `${2 * zoom}px ${3 * zoom}px`;
           return (
             <div
               key={ann.id}
@@ -691,45 +708,61 @@ export const AnnotationOverlay: React.FC<AnnotationOverlayProps> = ({
                 backgroundColor: ann.backgroundColor ?? 'transparent',
               }}
             >
-              {isEditing ? (
-                <textarea
-                  autoFocus
-                  value={ann.text}
-                  placeholder={t('common.textPlaceholder')}
-                  onChange={(e) => {
-                    const shouldRecord = !textEditRecordedRef.current;
-                    if (shouldRecord) textEditRecordedRef.current = true;
-                    onUpdateAnnotation(ann.id, { text: e.target.value }, shouldRecord);
-                  }}
-                  onBlur={() => setEditingTextId(null)}
-                  onPointerDown={(e) => e.stopPropagation()}
-                  className="h-full w-full resize-none bg-transparent p-1 outline-none"
-                  style={{
-                    fontSize: ann.fontSize * zoom,
-                    lineHeight: 1.25,
-                    color: ann.color,
-                    textAlign: ann.align,
-                    fontWeight: ann.bold ? 700 : 400,
-                  }}
-                />
-              ) : (
-                <div
-                  className="h-full w-full overflow-hidden whitespace-pre-wrap break-words p-1"
-                  style={{
-                    fontSize: ann.fontSize * zoom,
-                    lineHeight: 1.25,
-                    color: ann.color,
-                    textAlign: ann.align,
-                    fontWeight: ann.bold ? 700 : 400,
-                  }}
-                >
-                  {ann.text || (
-                    <span className="italic opacity-40">
-                      {t('common.textPlaceholder')}
-                    </span>
-                  )}
-                </div>
-              )}
+              <div
+                style={{
+                  position: 'absolute',
+                  left: '50%',
+                  top: '50%',
+                  width: innerW,
+                  height: innerH,
+                  transform:
+                    textRot === 0
+                      ? 'translate(-50%, -50%)'
+                      : `translate(-50%, -50%) rotate(${textRot}deg)`,
+                }}
+              >
+                {isEditing ? (
+                  <textarea
+                    autoFocus
+                    value={ann.text}
+                    placeholder={t('common.textPlaceholder')}
+                    onChange={(e) => {
+                      const shouldRecord = !textEditRecordedRef.current;
+                      if (shouldRecord) textEditRecordedRef.current = true;
+                      onUpdateAnnotation(ann.id, { text: e.target.value }, shouldRecord);
+                    }}
+                    onBlur={() => setEditingTextId(null)}
+                    onPointerDown={(e) => e.stopPropagation()}
+                    className="h-full w-full resize-none bg-transparent outline-none"
+                    style={{
+                      padding: innerPad,
+                      fontSize: ann.fontSize * zoom,
+                      lineHeight: 1.25,
+                      color: ann.color,
+                      textAlign: ann.align,
+                      fontWeight: ann.bold ? 700 : 400,
+                    }}
+                  />
+                ) : (
+                  <div
+                    className="h-full w-full overflow-hidden whitespace-pre-wrap break-words"
+                    style={{
+                      padding: innerPad,
+                      fontSize: ann.fontSize * zoom,
+                      lineHeight: 1.25,
+                      color: ann.color,
+                      textAlign: ann.align,
+                      fontWeight: ann.bold ? 700 : 400,
+                    }}
+                  >
+                    {ann.text || (
+                      <span className="italic opacity-40">
+                        {t('common.textPlaceholder')}
+                      </span>
+                    )}
+                  </div>
+                )}
+              </div>
               {isSelected &&
                 !isEditing &&
                 renderResizeHandles(ann.id, {
@@ -826,6 +859,7 @@ export const AnnotationOverlay: React.FC<AnnotationOverlayProps> = ({
                   <div
                     onPointerDown={(e) => {
                       e.stopPropagation();
+                      containerRef.current?.setPointerCapture(e.pointerId);
                       interactionRef.current = {
                         mode: 'endpoint',
                         annId: ann.id,
@@ -839,6 +873,7 @@ export const AnnotationOverlay: React.FC<AnnotationOverlayProps> = ({
                   <div
                     onPointerDown={(e) => {
                       e.stopPropagation();
+                      containerRef.current?.setPointerCapture(e.pointerId);
                       interactionRef.current = {
                         mode: 'endpoint',
                         annId: ann.id,

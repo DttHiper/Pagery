@@ -60,6 +60,7 @@
     "bold": "Bold",
     "backgroundPatch": "Opaque Background",
     "patchColor": "Patch Color",
+    "textRotation": "Text Rotation",
     "shapeVariant": "Shape Type",
     "deleteObject": "Delete Object",
     "changeSignature": "Choose / Draw Signature",
