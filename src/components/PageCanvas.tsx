@@ -1,7 +1,10 @@
 import React, { useEffect, useRef, useState } from 'react';
 import type { PDFDocumentProxy } from 'pdfjs-dist';
 import { getVisualPageSize, normalizeRotation } from '../lib/pdfCoordinates';
-import { extractSmartTextSpans } from '../lib/pdfViewer';
+import {
+  enforceSmoothCanvasContext,
+  extractSmartTextSpans,
+} from '../lib/pdfViewer';
 import type {
   Annotation,
   PageEntry,
@@ -71,6 +74,7 @@ export const PageCanvas: React.FC<PageCanvasProps> = ({
         canvas.height = Math.max(1, Math.floor(viewport.height));
         const ctx = canvas.getContext('2d');
         if (!ctx) return;
+        enforceSmoothCanvasContext(ctx);
 
         renderTask = pdfPage.render({ canvasContext: ctx, viewport });
         await renderTask.promise;

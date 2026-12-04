@@ -1,0 +1,1 @@
+{"default":{"identifier":"default","description":"Capability for the main Pagery window","local":true,"windows":["main"],"permissions":["core:default","dialog:default","fs:default"]}}

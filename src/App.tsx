@@ -18,6 +18,7 @@ import {
 } from './lib/pdfExporter';
 import {
   PdfLoadError,
+  enforceSmoothCanvasContext,
   extractPagesMetadata,
   loadPdfProxy,
 } from './lib/pdfViewer';
@@ -323,7 +324,7 @@ const PageryWorkspace: React.FC = () => {
             const canvas = document.createElement('canvas');
             canvas.width = Math.max(1, Math.floor(viewport.width));
             canvas.height = Math.max(1, Math.floor(viewport.height));
-            const ctx = canvas.getContext('2d')!;
+            const ctx = enforceSmoothCanvasContext(canvas.getContext('2d')!);
             ctx.fillStyle = '#ffffff';
             ctx.fillRect(0, 0, canvas.width, canvas.height);
             await pdfPage.render({ canvasContext: ctx, viewport }).promise;

@@ -21,6 +21,32 @@ export class PdfLoadError extends Error {
   }
 }
 
+export function enforceSmoothCanvasContext(
+  ctx: CanvasRenderingContext2D,
+): CanvasRenderingContext2D {
+  // Remove any previous own-property override before configuring native state
+  if (Object.prototype.hasOwnProperty.call(ctx, 'imageSmoothingEnabled')) {
+    delete (ctx as unknown as Record<string, unknown>).imageSmoothingEnabled;
+  }
+  ctx.imageSmoothingEnabled = true;
+  if ('imageSmoothingQuality' in ctx) {
+    ctx.imageSmoothingQuality = 'high';
+  }
+  try {
+    Object.defineProperty(ctx, 'imageSmoothingEnabled', {
+      configurable: true,
+      get: () => true,
+      set: () => {
+        // Prevent PDF.js from disabling smoothing on upscaled images so
+        // rendered output matches native PDF viewers (macOS Preview / Acrobat).
+      },
+    });
+  } catch {
+    // Ignore if host environment disallows overriding the property
+  }
+  return ctx;
+}
+
 export async function loadPdfProxy(bytes: Uint8Array): Promise<PDFDocumentProxy> {
   try {
     // Pass a defensive copy so PDF.js worker transfer never detaches caller bytes.

@@ -11,6 +11,7 @@ import {
 import { useI18n } from '../i18n';
 import type { PageEntry } from '../types/pdf';
 import { normalizeRotation } from '../lib/pdfCoordinates';
+import { enforceSmoothCanvasContext } from '../lib/pdfViewer';
 
 interface ThumbnailItemProps {
   page: PageEntry;
@@ -72,6 +73,7 @@ const ThumbnailItem: React.FC<ThumbnailItemProps> = ({
         canvas.style.height = `${Math.round(baseViewport.height * scale)}px`;
         const ctx = canvas.getContext('2d');
         if (!ctx) return;
+        enforceSmoothCanvasContext(ctx);
         renderTask = pdfPage.render({ canvasContext: ctx, viewport });
         await renderTask.promise;
       } catch {
