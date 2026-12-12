@@ -1,4 +1,4 @@
-# Pagery (v1.3.6)
+# Pagery (v1.4.0)
 
 [![Sürüm](https://img.shields.io/github/v/release/DttHiper/Pagery?color=6366f1&label=S%C3%BCr%C3%BCm)](https://github.com/DttHiper/Pagery/releases/latest)
 [![İndirmeler](https://img.shields.io/github/downloads/DttHiper/Pagery/total?color=4f46e5&label=%C4%B0ndirmeler)](https://github.com/DttHiper/Pagery/releases)
@@ -27,8 +27,8 @@
   - Sayfa döndürme (`90° Sağa / Sola`), sayfa çoğaltma, silme, seçili sayfaları yeni PDF'e ayırma ve başka bir yerel PDF dosyasını ekleme/birleştirme.
 - **Düzenleme ve Açıklama Araçları**
   - **Seç (`V`)**: Yerleştirilen nesneleri seçme, taşıma, yeniden boyutlandırma, özelliklerini düzenleme veya silme (`Delete` / `Backspace`).
-  - **Metin Kutusu (`T`)**: Yerel **Noto Sans**, **Noto Serif** ve **Noto Sans Mono** yazı tipleriyle tam Türkçe/UTF-8 (`ğ ş ı İ ö ü ç`) desteği, yazı tipi ailesi, boyut, kalın, italik, renk, hizalama ve isteğe bağlı opak arka plan yaması.
-  - **Doğrudan PDF Metin Düzenleme (`E` veya `V` Modunda Çift Tıklama)**: Mevcut PDF metnine tıklayarak yazı tipi ailesini (Serif/Sans/Mono), kalın/italik stilini, kalibre edilmiş boyutunu ve mürekkep rengini algılar, tek satırda hiçbir harf/işaret kaybı olmadan kesintisiz düzenleme açar, vektör denklemleri/görselleri sürükleyerek düzenlemeye olanak tanır ve dışa aktarımda Rust (`lopdf`) ile PDF içerik akışını doğrudan günceller.
+  - **Metin Kutusu (`T`) ve 60 Stüdyo Yazı Tipi**: 6 kategoride (**Sans**, **Serif**, **Matematik ve Akademik**, **Mono**, **Başlık**, **El Yazısı** — her kategoride 10 yazı tipi) **60 yerel açık kaynak yazı tipi**, aranabilir yazı tipi seçici, hızlı **Matematik ve Semboller** ekleme çubuğu, tam Türkçe/UTF-8 (`ğ ş ı İ ö ü ç`) ve tam Unicode matematik sembolü desteği, boyut, kalın, italik, renk, hizalama ve isteğe bağlı opak arka plan yaması.
+  - **Doğrudan PDF Metin Düzenleme (`E` veya `V` Modunda Çift Tıklama)**: Mevcut PDF metnine tıklayarak en yakın veya eşleşen yazı tipini, kalın/italik stilini, tam taban çizgisi (baseline) hizasını ve mürekkep rengini otomatik algılar; düzenleme, önizleme ve dışa aktarım arasında sıfır dikey kayma ile satır içi düzenleme sunar ve dışa aktarımda Rust (`lopdf`) ile PDF içerik akışını doğrudan günceller. Taranmış, yalnızca görsel içeren veya raster slayt PDF'lerinde (ör. NotebookLM çıktıları) görünür sayfaları arka planda öncelikli olarak çift geçişli çevrimdışı işletim sistemi OCR'ı (macOS'ta **Apple Vision** Accurate + Fast, Windows'ta **Windows Media OCR**) ve yerel görsel satır kurtarma / matematiksel formül tanıma motoru (`∀ ∃ ε ⟹ |xₙ - xₘ| ∑ ∫ √ ∞ ℝ ℕ ℤ`) ile tarar. **Noto Sans Math** ve **STIX Two Math** karakter bazlı yedekleme sayesinde hangi yazı tipi seçilirse seçilsin tüm matematik sembolleri PDF'e eksiksiz gömülür.
   - **Vurgula (`H`) ve Şekiller (`R`)**: Yarı saydam vurgulayıcı, dikdörtgen, çizgi, ok ve opak kapatma/beyazlatma kutusu.
   - **Çizim (`P`) ve İmza (`S`)**: Akıcı serbest çizim kalemi ve yerel kalıcılığa sahip İmza Stüdyosu (fare/izleme dörtgeni ile çizim veya yerel PNG içe aktarma).
 - **Doğru Dışa Aktarım ve Sıkıştırma**
@@ -36,7 +36,8 @@
   - **Döndürme ve CropBox uyumlu dışa aktarım**: `0°`, `90°`, `180°` ve `270°` döndürülmüş sayfalar ile sıfırdan farklı CropBox kaymaları için hassas koordinat dönüşümü.
   - **Sıkıştırarak Dışa Aktar**: Büyük taranmış PDF dosyalarını küçültmek için yerel kalite kaydırıcılı JPEG sıkıştırmalı dışa aktarım.
 - **Arayüz, Dil Desteği ve Güncellemeler**
-  - Varsayılan Koyu Tema ve Açık Tema geçişi sunan minimalist stüdyo arayüzü.
+  - Sade üst işlem çubuğu, sol dikey araç çubuğu, alt sayfa gezinme ve yakınlaştırma durum çubuğu, editöryal karşılama ekranı ve yerel `<dialog>` pencereleriyle baştan tasarlanan stüdyo arayüzü.
+  - Mat grafit Koyu Tema (varsayılan) ve arşiv kağıdı Açık Tema desteği, kırmızımtrak düzeltme vurgusu ve klavye erişilebilir odak göstergeleri.
   - Üst çubuktan anında **İngilizce (`en`)** ve **Türkçe (`tr`)** dil değişimi.
   - Açılışta otomatik güncelleme denetimi (**Şimdi Güncelle** ile canlı indirme/kurulum ilerleme çubuğu eşliğinde uygulama içi otomatik indirme, kurulum ve yeniden başlatma, **Sonra Hatırlat**, **Bu Sürümü Atla**) ve yerel uygulama menüsünde **Check for Updates...** seçeneği.
 
@@ -71,7 +72,7 @@
 - **Masaüstü Kabuğu**: Tauri v2 (Rust), `@tauri-apps/plugin-dialog` ve `@tauri-apps/plugin-fs`
 - **Ön Yüz**: React 19, TypeScript, Vite, Tailwind CSS v4, `lucide-react`
 - **PDF Görüntüleme**: `pdfjs-dist` (yerel olarak paketlenmiş worker)
-- **PDF İşleme ve Dışa Aktarım**: `pdf-lib` + `@pdf-lib/fontkit` ve yerel SIL OFL 1.1 `NotoSans-Regular.ttf` / `NotoSans-Bold.ttf`
+- **PDF İşleme ve Dışa Aktarım**: `pdf-lib` + `@pdf-lib/fontkit` ve 60 yerel SIL OFL 1.1 statik `.ttf` yazı tipi (%100 Unicode matematik kapsamı için `NotoSansMath-Regular.ttf` ve `STIXTwoMath-Regular.ttf` dahil)
 
 ---
 
@@ -137,26 +138,29 @@ Pagery/
 │   ├── vite-env.d.ts
 │   ├── assets/
 │   │   └── fonts/
-│   │       ├── NotoSans-Regular.ttf
-│   │       ├── NotoSans-Bold.ttf
-│   │       ├── NotoSans-Italic.ttf
-│   │       ├── NotoSans-BoldItalic.ttf
-│   │       ├── NotoSerif-Regular.ttf
-│   │       ├── NotoSerif-Bold.ttf
-│   │       ├── NotoSerif-Italic.ttf
-│   │       ├── NotoSerif-BoldItalic.ttf
-│   │       ├── NotoSansMono-Regular.ttf
-│   │       ├── NotoSansMono-Bold.ttf
+│   │       ├── NotoSans-*.ttf / NotoSerif-*.ttf / NotoSansMono-*.ttf
+│   │       ├── math/
+│   │       │   ├── NotoSansMath-Regular.ttf
+│   │       │   └── STIXTwoMath-Regular.ttf
+│   │       ├── catalog/                  # 55 seçkin SIL OFL 1.1 statik TTF yazı tipi
 │   │       └── OFL.txt
+│   ├── styles/
+│   │   └── fonts.css
 │   ├── components/
 │   │   ├── AnnotationOverlay.tsx
 │   │   ├── CompressModal.tsx
 │   │   ├── DocumentViewer.tsx
+│   │   ├── FontPicker.tsx
+│   │   ├── MathSymbolBar.tsx
+│   │   ├── ModalDialog.tsx
 │   │   ├── PageCanvas.tsx
+│   │   ├── PageryMark.tsx
 │   │   ├── PropertiesPanel.tsx
 │   │   ├── SignatureModal.tsx
+│   │   ├── StatusBar.tsx
 │   │   ├── ThumbnailSidebar.tsx
 │   │   ├── ToastBanner.tsx
+│   │   ├── ToolRail.tsx
 │   │   ├── TopToolbar.tsx
 │   │   ├── UpdateModal.tsx
 │   │   └── WelcomeScreen.tsx
@@ -167,11 +171,15 @@ Pagery/
 │   ├── lib/
 │   │   ├── __tests__/
 │   │   │   ├── documentReducer.test.ts
+│   │   │   ├── mathOcrAndFonts.test.ts
 │   │   │   ├── pdfCoordinates.test.ts
 │   │   │   ├── pdfExportIntegration.test.ts
 │   │   │   ├── pdfViewer.test.ts
 │   │   │   ├── textEditHelpers.test.ts
 │   │   │   └── zoomUtils.test.ts
+│   │   ├── fontCatalog.ts
+│   │   ├── fontMatcher.ts
+│   │   ├── mathOcrEngine.ts
 │   │   ├── pdfCoordinates.ts
 │   │   ├── pdfExporter.ts
 │   │   ├── pdfViewer.ts
@@ -193,9 +201,11 @@ Pagery/
     └── src/
         ├── main.rs
         ├── lib.rs
+        ├── ocr_macos.m
         └── commands/
             ├── mod.rs
             ├── files.rs
+            ├── ocr.rs
             ├── pdf_edit.rs
             ├── signatures.rs
             └── updater.rs

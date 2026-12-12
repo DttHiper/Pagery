@@ -1,6 +1,7 @@
 mod commands;
 
 use commands::files::{get_file_metadata, read_pdf_file, write_pdf_file};
+use commands::ocr::ocr_page_image;
 use commands::pdf_edit::strip_pdf_text_regions;
 use commands::signatures::{delete_signature, list_signatures, save_signature};
 use commands::updater::{check_for_updates, download_and_install_update, open_release_url};
@@ -91,7 +92,8 @@ pub fn run() {
             check_for_updates,
             download_and_install_update,
             open_release_url,
-            strip_pdf_text_regions
+            strip_pdf_text_regions,
+            ocr_page_image
         ])
         .run(tauri::generate_context!())
         .expect("error while running Pagery");

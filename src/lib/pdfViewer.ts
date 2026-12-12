@@ -7,7 +7,10 @@ import {
 } from 'pdfjs-dist';
 import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 import type { FontFamily, PdfBox, Rotation, TextSpanBox } from '../types/pdf';
-import { normalizeRotation } from './pdfCoordinates';
+import { getCssFontFamily } from './fontCatalog';
+import { classifyVisualFontFromCanvas, matchPdfFontStyle } from './fontMatcher';
+import { normalizeRotation, uiPointToPdfPoint } from './pdfCoordinates';
+import type { OcrTextBox } from './platform';
 
 GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
 
@@ -165,11 +168,40 @@ export function buildSmartTextSpans(
     alongStart: number;
     alongEnd: number;
     perpBaseline: number;
+    baselineOffset: number;
+    matchedFontId: FontFamily;
+  }
+
+  const vpScale = Math.hypot(viewportTransform[0] ?? 1, viewportTransform[1] ?? 0) || 1;
+
+  // Compute an aggregate average character-width ratio per PDF fontKey so all
+  // runs belonging to the same PDF font resolve to the exact same catalog font
+  // and merge cleanly across words.
+  const fontRatioAcc = new Map<string, { sum: number; count: number }>();
+  for (const item of items) {
+    if (!item.str || !item.str.trim() || !item.transform || item.transform.length < 6) continue;
+    const tx = Util.transform(viewportTransform, item.transform);
+    const fs = Math.max(6, Math.hypot(tx[2], tx[3]) || Math.hypot(tx[0], tx[1]) || item.height || 12);
+    if (Math.abs(item.width) > 0.05 && item.str.length >= 2) {
+      const fk = item.fontName ?? '';
+      const ratio = (Math.abs(item.width) * vpScale) / (item.str.length * fs);
+      const acc = fontRatioAcc.get(fk) ?? { sum: 0, count: 0 };
+      acc.sum += ratio;
+      acc.count += 1;
+      fontRatioAcc.set(fk, acc);
+    }
   }
 
   const runs: OrientedRun[] = [];
   for (const item of items) {
     if (!item.str || !item.str.trim()) continue;
+    if (
+      !item.transform ||
+      item.transform.length < 6 ||
+      item.transform.some((n) => !Number.isFinite(n))
+    ) {
+      continue;
+    }
     const tx = Util.transform(viewportTransform, item.transform);
     const lenX = Math.hypot(tx[0], tx[1]);
     const lenY = Math.hypot(tx[2], tx[3]);
@@ -179,13 +211,25 @@ export function buildSmartTextSpans(
     const ux = lenX > 1e-6 ? tx[0] / lenX : 1;
     const uy = lenX > 1e-6 ? tx[1] / lenX : 0;
 
-    // Ascender ("up" from baseline) unit vector in visual viewport space
-    const vx = lenY > 1e-6 ? tx[2] / lenY : uy;
-    const vy = lenY > 1e-6 ? tx[3] / lenY : -ux;
+    // Canonical perpendicular ("up" from baseline in top-left screen coords)
+    const px = uy;
+    const py = -ux;
 
-    const advance =
-      Math.abs(item.width) >= 1
+    // Ascender ("up" from baseline) unit vector in visual viewport space
+    let vx = lenY > 1e-6 ? tx[2] / lenY : px;
+    let vy = lenY > 1e-6 ? tx[3] / lenY : py;
+    if (vx * px + vy * py < 0) {
+      vx = -vx;
+      vy = -vy;
+    }
+
+    const rawAdvance =
+      Math.abs(item.width) > 0.05
         ? Math.abs(item.width)
+        : Math.max(4, (fontSize / vpScale) * 0.48 * item.str.length);
+    const advance =
+      Math.abs(item.width) > 0.05
+        ? Math.abs(item.width) * vpScale
         : Math.max(4, fontSize * 0.48 * item.str.length);
     const ascent = fontSize * 0.88;
     const descent = fontSize * 0.22;
@@ -211,14 +255,30 @@ export function buildSmartTextSpans(
     const textRotation = quantizeAngleToRotation(Math.atan2(uy, ux));
     const alongStart = ox * ux + oy * uy;
     const alongEnd = alongStart + advance;
-    const perpBaseline = ox * vx + oy * vy;
+    const perpBaseline = ox * px + oy * py;
 
     const fontKey = item.fontName ?? '';
-    const fontStyle = detectFontStyle(
+    const ratioEntry = fontRatioAcc.get(fontKey);
+    const avgRatio =
+      ratioEntry && ratioEntry.count > 0
+        ? ratioEntry.sum / ratioEntry.count
+        : undefined;
+    const fontStyle = matchPdfFontStyle(
       fontKey,
       styles?.[fontKey]?.fontFamily,
       resolvedFontNames?.[fontKey],
+      item.str,
+      avgRatio,
     );
+
+    const baselineOffset =
+      textRotation === 0
+        ? oy - minY
+        : textRotation === 180
+          ? maxY - oy
+          : textRotation === 90
+            ? maxX - ox
+            : ox - minX;
 
     const rawX = item.transform[4] ?? 0;
     const rawY = item.transform[5] ?? 0;
@@ -228,14 +288,16 @@ export function buildSmartTextSpans(
     const ruy = rawLenX > 1e-6 ? (item.transform[1] ?? 0) / rawLenX : 0;
     const rvx = rawLenY > 1e-6 ? (item.transform[2] ?? 0) / rawLenY : -ruy;
     const rvy = rawLenY > 1e-6 ? (item.transform[3] ?? 1) / rawLenY : rux;
-    const rc1x = rawX - descent * rvx;
-    const rc1y = rawY - descent * rvy;
-    const rc2x = rawX + ascent * rvx;
-    const rc2y = rawY + ascent * rvy;
-    const rc3x = rc2x + advance * rux;
-    const rc3y = rc2y + advance * ruy;
-    const rc4x = rc1x + advance * rux;
-    const rc4y = rc1y + advance * ruy;
+    const rawAscent = (fontSize / vpScale) * 0.88;
+    const rawDescent = (fontSize / vpScale) * 0.22;
+    const rc1x = rawX - rawDescent * rvx;
+    const rc1y = rawY - rawDescent * rvy;
+    const rc2x = rawX + rawAscent * rvx;
+    const rc2y = rawY + rawAscent * rvy;
+    const rc3x = rc2x + rawAdvance * rux;
+    const rc3y = rc2y + rawAdvance * ruy;
+    const rc4x = rc1x + rawAdvance * rux;
+    const rc4y = rc1y + rawAdvance * ruy;
     const pMinX = Math.min(rc1x, rc2x, rc3x, rc4x);
     const pMaxX = Math.max(rc1x, rc2x, rc3x, rc4x);
     const pMinY = Math.min(rc1y, rc2y, rc3y, rc4y);
@@ -260,6 +322,8 @@ export function buildSmartTextSpans(
       alongStart,
       alongEnd,
       perpBaseline,
+      baselineOffset,
+      matchedFontId: fontStyle.fontFamily,
     });
   }
 
@@ -292,8 +356,15 @@ export function buildSmartTextSpans(
         Math.abs(prev.perpBaseline - run.perpBaseline) <=
         Math.max(3, prev.fontSize * 0.3);
       const gap = run.alongStart - prev.alongEnd;
-      const similarSize = Math.abs(prev.fontSize - run.fontSize) <= 2.5;
-      if (sameLine && similarSize && gap >= -4 && gap <= run.fontSize * 0.65) {
+      const maxFont = Math.max(prev.fontSize, run.fontSize);
+      const similarSize =
+        Math.abs(prev.fontSize - run.fontSize) <= Math.max(2.5, maxFont * 0.12);
+      if (
+        sameLine &&
+        similarSize &&
+        gap >= -Math.max(4, run.fontSize * 0.35) &&
+        gap <= run.fontSize * 0.85
+      ) {
         const spacer =
           gap > run.fontSize * 0.18 &&
           !prev.text.endsWith(' ') &&
@@ -301,12 +372,27 @@ export function buildSmartTextSpans(
             ? ' '
             : '';
         prev.text = `${prev.text}${spacer}${run.text}`;
-        const newRight = Math.max(prev.x + prev.width, run.x + run.width);
-        const newBottom = Math.max(prev.y + prev.height, run.y + run.height);
-        prev.x = Math.min(prev.x, run.x);
-        prev.y = Math.min(prev.y, run.y);
+        const oldMinX = prev.x;
+        const oldMinY = prev.y;
+        const oldMaxX = prev.x + prev.width;
+        const oldMaxY = prev.y + prev.height;
+        const newRight = Math.max(oldMaxX, run.x + run.width);
+        const newBottom = Math.max(oldMaxY, run.y + run.height);
+        prev.x = Math.min(oldMinX, run.x);
+        prev.y = Math.min(oldMinY, run.y);
         prev.width = newRight - prev.x;
         prev.height = newBottom - prev.y;
+        if (prev.baselineOffset !== undefined) {
+          if (prev.textRotation === 0) {
+            prev.baselineOffset += oldMinY - prev.y;
+          } else if (prev.textRotation === 180) {
+            prev.baselineOffset += newBottom - oldMaxY;
+          } else if (prev.textRotation === 90) {
+            prev.baselineOffset += newRight - oldMaxX;
+          } else {
+            prev.baselineOffset += oldMinX - prev.x;
+          }
+        }
 
         const pRight = Math.max(
           prev.pdfRect.x + prev.pdfRect.width,
@@ -341,6 +427,9 @@ export function buildSmartTextSpans(
       italic: run.italic,
       pdfRect: { ...run.pdfRect },
       rawOrigins: [run.rawOrigin],
+      source: 'pdf',
+      baselineOffset: run.baselineOffset,
+      matchedFontId: run.matchedFontId,
       alongEnd: run.alongEnd,
       perpBaseline: run.perpBaseline,
     });
@@ -393,34 +482,346 @@ export async function extractSmartTextSpans(
 }
 
 /**
+ * Converts normalized `[0..1]` top-left OS OCR detections into clickable
+ * `TextSpanBox` entries in unscaled visual page coordinates, with rotation-invariant
+ * `pdfRect` bounds and `source: 'ocr'`.
+ */
+export function buildOcrTextSpans(
+  boxes: ReadonlyArray<OcrTextBox>,
+  visualWidth: number,
+  visualHeight: number,
+  cropBox: PdfBox,
+  rotation: Rotation,
+): TextSpanBox[] {
+  const spans: TextSpanBox[] = [];
+  for (let i = 0; i < boxes.length; i += 1) {
+    const b = boxes[i];
+    const text = b.text.trim();
+    if (!text) continue;
+    const x = Math.max(0, Math.min(visualWidth, b.x * visualWidth));
+    const y = Math.max(0, Math.min(visualHeight, b.y * visualHeight));
+    const width = Math.max(4, Math.min(visualWidth - x, b.width * visualWidth));
+    const height = Math.max(4, Math.min(visualHeight - y, b.height * visualHeight));
+    const fontSize = Math.max(6, Math.round(height * 0.82 * 10) / 10);
+    const baselineOffset = Math.round(height * 0.76 * 10) / 10;
+
+    const p1 = uiPointToPdfPoint(x, y, cropBox, rotation);
+    const p2 = uiPointToPdfPoint(x + width, y, cropBox, rotation);
+    const p3 = uiPointToPdfPoint(x + width, y + height, cropBox, rotation);
+    const p4 = uiPointToPdfPoint(x, y + height, cropBox, rotation);
+    const pMinX = Math.min(p1.x, p2.x, p3.x, p4.x);
+    const pMaxX = Math.max(p1.x, p2.x, p3.x, p4.x);
+    const pMinY = Math.min(p1.y, p2.y, p3.y, p4.y);
+    const pMaxY = Math.max(p1.y, p2.y, p3.y, p4.y);
+
+    spans.push({
+      id: `ocr-span-${i}`,
+      text,
+      x,
+      y,
+      width,
+      height,
+      fontSize,
+      textRotation: 0,
+      fontFamily: 'noto-sans',
+      bold: false,
+      italic: false,
+      pdfRect: {
+        x: pMinX,
+        y: pMinY,
+        width: Math.max(4, pMaxX - pMinX),
+        height: Math.max(4, pMaxY - pMinY),
+      },
+      rawOrigins: [],
+      source: 'ocr',
+      baselineOffset,
+      matchedFontId: 'noto-sans',
+    });
+  }
+  return spans;
+}
+
+/**
+ * Refines OCR text spans directly against rendered canvas ink pixels:
+ * - Tightens box bounds to exact outermost anti-aliased glyph pixels
+ * - Computes anatomy-aware fontSize and exact typographic baselineOffset
+ * - Automatically classifies the closest bundled font (serif/sans/mono/math, bold, italic)
+ */
+export function refineOcrSpansWithCanvas(
+  boxes: ReadonlyArray<OcrTextBox>,
+  canvas: HTMLCanvasElement,
+  visualWidth: number,
+  visualHeight: number,
+  cropBox: PdfBox,
+  rotation: Rotation,
+): TextSpanBox[] {
+  const baseSpans = buildOcrTextSpans(boxes, visualWidth, visualHeight, cropBox, rotation);
+  const ctx = canvas.getContext('2d', { willReadFrequently: true });
+  if (!ctx || canvas.width <= 0 || canvas.height <= 0) {
+    return baseSpans;
+  }
+
+  const scaleX = canvas.width / Math.max(1, visualWidth);
+  const scaleY = canvas.height / Math.max(1, visualHeight);
+
+  return baseSpans.map((span) => {
+    const padX = Math.max(2, Math.round(span.height * 0.14 * scaleX));
+    const padY = Math.max(2, Math.round(span.height * 0.16 * scaleY));
+    const sx0 = Math.max(0, Math.floor(span.x * scaleX) - padX);
+    const sy0 = Math.max(0, Math.floor(span.y * scaleY) - padY);
+    const sx1 = Math.min(canvas.width, Math.ceil((span.x + span.width) * scaleX) + padX);
+    const sy1 = Math.min(canvas.height, Math.ceil((span.y + span.height) * scaleY) + padY);
+    const sw = sx1 - sx0;
+    const sh = sy1 - sy0;
+
+    let inkX = span.x;
+    let inkY = span.y;
+    let inkW = span.width;
+    let inkH = span.height;
+
+    if (sw >= 4 && sh >= 4) {
+      const data = ctx.getImageData(sx0, sy0, sw, sh).data;
+      // Border median background estimate
+      const rs: number[] = [];
+      const gs: number[] = [];
+      const bs: number[] = [];
+      for (let x = 0; x < sw; x += Math.max(1, Math.floor(sw / 12))) {
+        const t = x * 4;
+        const b = ((sh - 1) * sw + x) * 4;
+        rs.push(data[t], data[b]);
+        gs.push(data[t + 1], data[b + 1]);
+        bs.push(data[t + 2], data[b + 2]);
+      }
+      rs.sort((a, b) => a - b);
+      gs.sort((a, b) => a - b);
+      bs.sort((a, b) => a - b);
+      const mid = Math.floor(rs.length / 2);
+      const bgR = rs[mid] ?? 255;
+      const bgG = gs[mid] ?? 255;
+      const bgB = bs[mid] ?? 255;
+
+      let minX = sw;
+      let maxX = -1;
+      let minY = sh;
+      let maxY = -1;
+      for (let y = 0; y < sh; y += 1) {
+        const row = y * sw;
+        for (let x = 0; x < sw; x += 1) {
+          const o = (row + x) * 4;
+          const dist =
+            Math.abs(data[o] - bgR) + Math.abs(data[o + 1] - bgG) + Math.abs(data[o + 2] - bgB);
+          if (dist > 28) {
+            if (x < minX) minX = x;
+            if (x > maxX) maxX = x;
+            if (y < minY) minY = y;
+            if (y > maxY) maxY = y;
+          }
+        }
+      }
+
+      if (maxX > minX && maxY > minY) {
+        const candX = (sx0 + minX) / scaleX;
+        const candY = (sy0 + minY) / scaleY;
+        const candW = (maxX - minX + 1) / scaleX;
+        const candH = (maxY - minY + 1) / scaleY;
+        // Sanity check: keep tightened box if it's a plausible subset/adjustment of Vision's box
+        if (candW >= span.width * 0.4 && candH >= span.height * 0.35) {
+          inkX = Math.max(0, candX);
+          inkY = Math.max(0, candY);
+          inkW = Math.max(4, Math.min(visualWidth - inkX, candW));
+          inkH = Math.max(4, Math.min(visualHeight - inkY, candH));
+        }
+      }
+    }
+
+    // Character-anatomy vertical proportions for accurate fontSize & baselineOffset
+    const txt = span.text;
+    const hasTallMath = /[|()[\]{}∫∑∏√]/.test(txt);
+    const hasSubscript = /[₀-₉₊₋₌₍₎ₐₑₕᵢⱼₖₗₘₙₒₚᵣₛₜᵤᵥₓ]/u.test(txt);
+    const hasCapOrAsc =
+      /[A-ZÀ-ÖØ-ÞĞİÜÖÇŞbdfhijklt0-9∀∃∑∏∫√∂∇ΔΣΩ/!#%&?]/u.test(txt);
+    const hasDescender = /[gjpqyçğş,;()[\]{}|]/u.test(txt);
+
+    const topRatio = hasTallMath ? 0.76 : hasCapOrAsc ? 0.72 : 0.53;
+    const botRatio = hasSubscript ? 0.28 : hasDescender ? 0.22 : 0.03;
+    const totalRatio = topRatio + botRatio;
+
+    const visualFont = classifyVisualFontFromCanvas(
+      canvas,
+      { x: inkX, y: inkY, width: inkW, height: inkH },
+      txt,
+      { scaleX, scaleY },
+    );
+
+    const sizeFromHeight = inkH / totalRatio;
+    let calibratedSize = sizeFromHeight;
+    if (txt.length >= 4) {
+      const measuredAtHeightSize = measureCssTextWidth(
+        txt,
+        sizeFromHeight,
+        visualFont.fontFamily,
+        visualFont.bold,
+        visualFont.italic,
+      );
+      if (measuredAtHeightSize > 0) {
+        const widthRatio = inkW / measuredAtHeightSize;
+        if (widthRatio < 0.96) {
+          calibratedSize = sizeFromHeight * Math.max(0.72, widthRatio);
+        } else if (widthRatio > 1.04 && widthRatio < 1.2) {
+          calibratedSize = sizeFromHeight * Math.min(1.12, (1 + widthRatio) / 2);
+        }
+      }
+    }
+
+    const fontSize = Math.max(6, Math.round(calibratedSize * 10) / 10);
+    const baselineOffset = Math.round(inkH * (topRatio / totalRatio) * 10) / 10;
+
+    const p1 = uiPointToPdfPoint(inkX, inkY, cropBox, rotation);
+    const p2 = uiPointToPdfPoint(inkX + inkW, inkY, cropBox, rotation);
+    const p3 = uiPointToPdfPoint(inkX + inkW, inkY + inkH, cropBox, rotation);
+    const p4 = uiPointToPdfPoint(inkX, inkY + inkH, cropBox, rotation);
+
+    return {
+      ...span,
+      x: inkX,
+      y: inkY,
+      width: inkW,
+      height: inkH,
+      fontSize,
+      baselineOffset,
+      fontFamily: visualFont.fontFamily,
+      matchedFontId: visualFont.fontFamily,
+      bold: visualFont.bold,
+      italic: visualFont.italic,
+      pdfRect: {
+        x: Math.min(p1.x, p2.x, p3.x, p4.x),
+        y: Math.min(p1.y, p2.y, p3.y, p4.y),
+        width: Math.max(4, Math.max(p1.x, p2.x, p3.x, p4.x) - Math.min(p1.x, p2.x, p3.x, p4.x)),
+        height: Math.max(4, Math.max(p1.y, p2.y, p3.y, p4.y) - Math.min(p1.y, p2.y, p3.y, p4.y)),
+      },
+    };
+  });
+}
+
+/**
+ * Merges OCR spans into existing native PDF spans while dropping any OCR span
+ * that significantly overlaps (>30% of the smaller box area) a native PDF span.
+ */
+export function mergeNonOverlappingOcrSpans(
+  nativeSpans: ReadonlyArray<TextSpanBox>,
+  ocrSpans: ReadonlyArray<TextSpanBox>,
+): TextSpanBox[] {
+  if (nativeSpans.length === 0) return [...ocrSpans];
+  if (ocrSpans.length === 0) return [...nativeSpans];
+
+  const nonOverlapping = ocrSpans.filter((ocr) => {
+    const ocrArea = Math.max(1, ocr.width * ocr.height);
+    for (const nat of nativeSpans) {
+      const ix1 = Math.max(ocr.x, nat.x);
+      const iy1 = Math.max(ocr.y, nat.y);
+      const ix2 = Math.min(ocr.x + ocr.width, nat.x + nat.width);
+      const iy2 = Math.min(ocr.y + ocr.height, nat.y + nat.height);
+      if (ix2 <= ix1 || iy2 <= iy1) continue;
+      const interArea = (ix2 - ix1) * (iy2 - iy1);
+      const minArea = Math.min(ocrArea, Math.max(1, nat.width * nat.height));
+      if (interArea / minArea > 0.3) {
+        return false;
+      }
+    }
+    return true;
+  });
+
+  return [...nativeSpans, ...nonOverlapping];
+}
+
+/**
+ * Computes a safe canvas backing-store pixel size capped within WebKit/Safari
+ * GPU memory limits so zooming into large-dimension PDFs never renders blank.
+ */
+export function computeSafeCanvasSize(
+  cssWidth: number,
+  cssHeight: number,
+  dpr: number,
+  maxPixels = 12_000_000,
+  maxDim = 8192,
+): { width: number; height: number; scaleX: number; scaleY: number } {
+  const safeCssW = Math.max(1, cssWidth);
+  const safeCssH = Math.max(1, cssHeight);
+  const safeDpr = Math.max(0.5, dpr);
+
+  let rawW = safeCssW * safeDpr;
+  let rawH = safeCssH * safeDpr;
+
+  const longest = Math.max(rawW, rawH);
+  if (longest > maxDim) {
+    const dimRatio = maxDim / longest;
+    rawW *= dimRatio;
+    rawH *= dimRatio;
+  }
+
+  const totalPixels = rawW * rawH;
+  if (totalPixels > maxPixels) {
+    const areaRatio = Math.sqrt(maxPixels / totalPixels);
+    rawW *= areaRatio;
+    rawH *= areaRatio;
+  }
+
+  const width = Math.max(1, Math.floor(rawW));
+  const height = Math.max(1, Math.floor(rawH));
+  return {
+    width,
+    height,
+    scaleX: width / safeCssW,
+    scaleY: height / safeCssH,
+  };
+}
+
+export type CanvasPixelScale = number | { scaleX: number; scaleY: number };
+
+function resolvePixelScale(scale: CanvasPixelScale): { scaleX: number; scaleY: number } {
+  if (typeof scale === 'number') {
+    return { scaleX: scale, scaleY: scale };
+  }
+  return scale;
+}
+
+/**
  * Samples pixels immediately around a text span on the rendered PDF canvas to
  * determine the local background color for clean Smart Text Edit whiteout.
  */
 export function sampleCanvasBackgroundColor(
   canvas: HTMLCanvasElement,
-  rectInCssPx: { x: number; y: number; width: number; height: number },
-  dpr: number,
+  rectInSpace: { x: number; y: number; width: number; height: number },
+  pixelScale: CanvasPixelScale,
 ): string {
   const ctx = canvas.getContext('2d', { willReadFrequently: true });
-  if (!ctx) return '#ffffff';
+  if (!ctx || canvas.width <= 0 || canvas.height <= 0) return '#ffffff';
 
-  const pad = Math.max(2, Math.round(3 * dpr));
-  const x0 = Math.max(0, Math.round(rectInCssPx.x * dpr));
-  const y0 = Math.max(0, Math.round(rectInCssPx.y * dpr));
-  const x1 = Math.min(canvas.width - 1, Math.round((rectInCssPx.x + rectInCssPx.width) * dpr));
-  const y1 = Math.min(canvas.height - 1, Math.round((rectInCssPx.y + rectInCssPx.height) * dpr));
+  const { scaleX, scaleY } = resolvePixelScale(pixelScale);
+  const padX = Math.max(2, Math.round(3 * scaleX));
+  const padY = Math.max(2, Math.round(3 * scaleY));
+  const x0 = Math.max(0, Math.round(rectInSpace.x * scaleX));
+  const y0 = Math.max(0, Math.round(rectInSpace.y * scaleY));
+  const x1 = Math.min(
+    canvas.width - 1,
+    Math.round((rectInSpace.x + rectInSpace.width) * scaleX),
+  );
+  const y1 = Math.min(
+    canvas.height - 1,
+    Math.round((rectInSpace.y + rectInSpace.height) * scaleY),
+  );
 
   const sampleCoords: Array<[number, number]> = [];
   const stepX = Math.max(1, Math.floor((x1 - x0) / 8));
   const stepY = Math.max(1, Math.floor((y1 - y0) / 4));
 
-  const topY = Math.max(0, y0 - pad);
-  const botY = Math.min(canvas.height - 1, y1 + pad);
+  const topY = Math.max(0, y0 - padY);
+  const botY = Math.min(canvas.height - 1, y1 + padY);
   for (let x = x0; x <= x1; x += stepX) {
     sampleCoords.push([x, topY], [x, botY]);
   }
-  const leftX = Math.max(0, x0 - pad);
-  const rightX = Math.min(canvas.width - 1, x1 + pad);
+  const leftX = Math.max(0, x0 - padX);
+  const rightX = Math.min(canvas.width - 1, x1 + padX);
   for (let y = y0; y <= y1; y += stepY) {
     sampleCoords.push([leftX, y], [rightX, y]);
   }
@@ -454,25 +855,37 @@ export function sampleCanvasBackgroundColor(
  */
 export function sampleCanvasTextColor(
   canvas: HTMLCanvasElement,
-  rectInCssPx: { x: number; y: number; width: number; height: number },
+  rectInSpace: { x: number; y: number; width: number; height: number },
   bgHex: string,
-  dpr: number,
+  pixelScale: CanvasPixelScale,
 ): string {
-  const ctx = canvas.getContext('2d', { willReadFrequently: true });
-  if (!ctx) return '#111827';
-
   const bgClean = bgHex.replace('#', '');
-  const bgR = parseInt(bgClean.slice(0, 2), 16) || 255;
-  const bgG = parseInt(bgClean.slice(2, 4), 16) || 255;
-  const bgB = parseInt(bgClean.slice(4, 6), 16) || 255;
+  const parsedR = parseInt(bgClean.slice(0, 2), 16);
+  const parsedG = parseInt(bgClean.slice(2, 4), 16);
+  const parsedB = parseInt(bgClean.slice(4, 6), 16);
+  const bgR = Number.isNaN(parsedR) ? 255 : parsedR;
+  const bgG = Number.isNaN(parsedG) ? 255 : parsedG;
+  const bgB = Number.isNaN(parsedB) ? 255 : parsedB;
+  const fallbackInk =
+    0.299 * bgR + 0.587 * bgG + 0.114 * bgB < 128 ? '#ffffff' : '#111827';
 
-  const x0 = Math.max(0, Math.round(rectInCssPx.x * dpr));
-  const y0 = Math.max(0, Math.round(rectInCssPx.y * dpr));
-  const x1 = Math.min(canvas.width - 1, Math.round((rectInCssPx.x + rectInCssPx.width) * dpr));
-  const y1 = Math.min(canvas.height - 1, Math.round((rectInCssPx.y + rectInCssPx.height) * dpr));
+  const ctx = canvas.getContext('2d', { willReadFrequently: true });
+  if (!ctx || canvas.width <= 0 || canvas.height <= 0) return fallbackInk;
+
+  const { scaleX, scaleY } = resolvePixelScale(pixelScale);
+  const x0 = Math.max(0, Math.round(rectInSpace.x * scaleX));
+  const y0 = Math.max(0, Math.round(rectInSpace.y * scaleY));
+  const x1 = Math.min(
+    canvas.width - 1,
+    Math.round((rectInSpace.x + rectInSpace.width) * scaleX),
+  );
+  const y1 = Math.min(
+    canvas.height - 1,
+    Math.round((rectInSpace.y + rectInSpace.height) * scaleY),
+  );
   const w = x1 - x0;
   const h = y1 - y0;
-  if (w <= 0 || h <= 0) return '#111827';
+  if (w <= 0 || h <= 0) return fallbackInk;
 
   const data = ctx.getImageData(x0, y0, w, h).data;
   const step = Math.max(1, Math.floor((w * h) / 400));
@@ -490,7 +903,7 @@ export function sampleCanvasTextColor(
     }
   }
 
-  if (candidates.length === 0) return '#111827';
+  if (candidates.length === 0) return fallbackInk;
   candidates.sort((a, b) => b.dist - a.dist);
   const top = candidates.slice(0, Math.max(1, Math.ceil(candidates.length * 0.35)));
   const median = (arr: number[]) => {
@@ -521,17 +934,61 @@ export function measureCssTextWidth(
       measureCtx = c.getContext('2d');
     }
     if (measureCtx) {
-      const fam =
-        fontFamily === 'serif'
-          ? '"Noto Serif", Georgia, serif'
-          : fontFamily === 'mono'
-            ? '"Noto Sans Mono", monospace'
-            : '"Noto Sans", sans-serif';
+      const fam = getCssFontFamily(fontFamily);
       measureCtx.font = `${italic ? 'italic ' : ''}${bold ? 'bold ' : ''}${fontSize}px ${fam}`;
       return measureCtx.measureText(text).width;
     }
   }
   return text.length * fontSize * 0.56;
+}
+
+/**
+ * Measures exact CSS font vertical metrics (`fontBoundingBoxAscent` & `Descent`)
+ * and returns a safe `lineHeightRatio` (>= natural line box so WebKit `<textarea>`
+ * and `<div>` never diverge via negative half-leading) plus the exact distance
+ * from box top to the first line's typographic baseline (`cssBaselineFromTop`).
+ */
+export function measureCssFontVerticalMetrics(
+  fontFamily: FontFamily = 'noto-sans',
+  fontSize = 14,
+  bold = false,
+  italic = false,
+): {
+  ascent: number;
+  descent: number;
+  lineHeightRatio: number;
+  cssBaselineFromTop: number;
+} {
+  let ascent = fontSize * 0.94;
+  let descent = fontSize * 0.26;
+
+  if (typeof document !== 'undefined') {
+    if (!measureCtx) {
+      const c = document.createElement('canvas');
+      measureCtx = c.getContext('2d');
+    }
+    if (measureCtx) {
+      const fam = getCssFontFamily(fontFamily);
+      measureCtx.font = `${italic ? 'italic ' : ''}${bold ? 'bold ' : ''}${fontSize}px ${fam}`;
+      const m = measureCtx.measureText('Hg');
+      if (
+        typeof m.fontBoundingBoxAscent === 'number' &&
+        m.fontBoundingBoxAscent > 0 &&
+        typeof m.fontBoundingBoxDescent === 'number' &&
+        m.fontBoundingBoxDescent >= 0
+      ) {
+        ascent = m.fontBoundingBoxAscent;
+        descent = m.fontBoundingBoxDescent;
+      }
+    }
+  }
+
+  const naturalRatio = (ascent + descent) / Math.max(1, fontSize);
+  const lineHeightRatio = Math.max(1.36, Math.ceil((naturalRatio + 0.04) * 100) / 100);
+  const halfLeading = (lineHeightRatio * fontSize - (ascent + descent)) / 2;
+  const cssBaselineFromTop = Math.round((ascent + halfLeading) * 100) / 100;
+
+  return { ascent, descent, lineHeightRatio, cssBaselineFromTop };
 }
 
 /**

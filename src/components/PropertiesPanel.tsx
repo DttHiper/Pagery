@@ -5,10 +5,18 @@ import {
   AlignRight,
   Bold,
   Italic,
+  Loader2,
   PenLine,
+  ScanText,
   Trash2,
 } from 'lucide-react';
 import { useI18n } from '../i18n';
+import { resolveFontDefinition } from '../lib/fontCatalog';
+import { hasMathSymbols } from '../lib/fontMatcher';
+import { isTauriEnv } from '../lib/platform';
+import { FontPicker } from './FontPicker';
+import { MathSymbolBar } from './MathSymbolBar';
+import type { PageTextStatus } from './PageCanvas';
 import type {
   Annotation,
   FontFamily,
@@ -24,20 +32,141 @@ interface PropertiesPanelProps {
   shapeVariant: ShapeVariant;
   selectedAnnotation: Annotation | null;
   defaults: ToolDefaults;
+  activePageTextStatus?: PageTextStatus | null;
+  onScanActivePageOcr?: () => void;
   onChangeDefaults: (patch: Partial<ToolDefaults>) => void;
   onUpdateSelected: (patch: Partial<Annotation>) => void;
+  onInsertMathSymbol?: (symbol: string) => void;
   onDeleteSelected: () => void;
   onSelectShapeVariant: (variant: ShapeVariant) => void;
   onOpenSignatureModal: () => void;
 }
+
+const INK_SWATCHES = ['#111827', '#475569', '#c24724', '#2563eb', '#15803d'];
+const HIGHLIGHT_SWATCHES = ['#fde047', '#fdba74', '#86efac', '#93c5fd', '#fda4af'];
+const PATCH_SWATCHES = ['#ffffff', '#fdfcfa', '#f4f4f5', '#181817'];
+
+interface SwatchPickerProps {
+  label: string;
+  value: string;
+  swatches: string[];
+  customLabel: string;
+  onChange: (color: string) => void;
+}
+
+const SwatchPicker: React.FC<SwatchPickerProps> = ({
+  label,
+  value,
+  swatches,
+  customLabel,
+  onChange,
+}) => (
+  <div>
+    <div className="mb-2 flex items-center justify-between">
+      <span className="text-[12px] text-[var(--pg-text-muted)]">{label}</span>
+      <span
+        className="text-[11px] uppercase text-[var(--pg-text-muted)] tabular-nums"
+        style={{ fontFamily: 'var(--pg-font-mono)' }}
+      >
+        {value}
+      </span>
+    </div>
+    <div className="flex items-center gap-2">
+      {swatches.map((hex) => {
+        const active = value.toLowerCase() === hex.toLowerCase();
+        return (
+          <button
+            key={hex}
+            type="button"
+            onClick={() => onChange(hex)}
+            title={hex}
+            aria-label={hex}
+            aria-pressed={active}
+            className={`h-6 w-6 rounded-full border transition-[transform,box-shadow] duration-150 active:scale-95 ${
+              active
+                ? 'border-[var(--pg-text-primary)] ring-2 ring-[var(--pg-accent)] ring-offset-2 ring-offset-[var(--pg-shell)]'
+                : 'border-[var(--pg-border-strong)]'
+            }`}
+            style={{ backgroundColor: hex }}
+          />
+        );
+      })}
+      <label
+        title={customLabel}
+        className="relative ml-auto inline-flex h-6 w-7 cursor-pointer items-center justify-center overflow-hidden rounded-md border border-[var(--pg-border-strong)] bg-[var(--pg-raised)]"
+      >
+        <input
+          type="color"
+          value={value}
+          onChange={(e) => onChange(e.target.value)}
+          aria-label={customLabel}
+          className="h-8 w-8 cursor-pointer border-0 bg-transparent p-0"
+        />
+      </label>
+    </div>
+  </div>
+);
+
+interface RangeRowProps {
+  label: string;
+  value: number;
+  min: number;
+  max: number;
+  step?: number;
+  display: string;
+  onChange: (next: number) => void;
+}
+
+const RangeRow: React.FC<RangeRowProps> = ({
+  label,
+  value,
+  min,
+  max,
+  step = 1,
+  display,
+  onChange,
+}) => (
+  <div>
+    <div className="mb-1.5 flex items-center justify-between">
+      <span className="text-[12px] text-[var(--pg-text-muted)]">{label}</span>
+      <span
+        className="text-[12px] text-[var(--pg-text-primary)] tabular-nums"
+        style={{ fontFamily: 'var(--pg-font-mono)' }}
+      >
+        {display}
+      </span>
+    </div>
+    <input
+      type="range"
+      min={min}
+      max={max}
+      step={step}
+      value={value}
+      aria-label={label}
+      aria-valuetext={display}
+      onChange={(e) => onChange(parseFloat(e.target.value))}
+      className="pg-slider"
+      style={
+        {
+          '--attr-min': min,
+          '--attr-max': max,
+          '--control-value': value,
+        } as React.CSSProperties
+      }
+    />
+  </div>
+);
 
 export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
   activeTool,
   shapeVariant,
   selectedAnnotation,
   defaults,
+  activePageTextStatus,
+  onScanActivePageOcr,
   onChangeDefaults,
   onUpdateSelected,
+  onInsertMathSymbol,
   onDeleteSelected,
   onSelectShapeVariant,
   onOpenSignatureModal,
@@ -48,8 +177,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
     return null;
   }
 
-  const labelCls =
-    'mb-1 block text-[11px] font-medium text-zinc-500 dark:text-zinc-400';
+  const labelCls = 'mb-2 block text-[12px] text-[var(--pg-text-muted)]';
 
   const renderTextControls = (
     fontSize: number,
@@ -69,125 +197,124 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
       backgroundColor?: string | undefined;
     }) => void,
   ) => (
-    <div className="space-y-3">
-      <div>
-        <label className={labelCls}>{t('properties.fontFamily')}</label>
-        <div className="grid grid-cols-3 gap-1">
-          {(['sans', 'serif', 'mono'] as FontFamily[]).map((fam) => (
+    <div className="space-y-5">
+      <FontPicker
+        value={fontFamily}
+        matchedFontId={
+          selectedAnnotation?.type === 'text'
+            ? selectedAnnotation.originalSpan?.matchedFontId
+            : undefined
+        }
+        onChange={(nextFont) => onChange({ fontFamily: nextFont })}
+      />
+
+      <RangeRow
+        label={t('properties.fontSize')}
+        min={6}
+        max={Math.max(96, Math.ceil((fontSize * 1.5) / 4) * 4)}
+        value={fontSize}
+        display={`${Math.round(fontSize * 10) / 10} px`}
+        onChange={(next) => onChange({ fontSize: next })}
+      />
+
+      <SwatchPicker
+        label={t('properties.color')}
+        value={color}
+        swatches={INK_SWATCHES}
+        customLabel={t('properties.customColor')}
+        onChange={(next) => onChange({ color: next })}
+      />
+
+      <div className="grid grid-cols-2 gap-3">
+        <div>
+          <span className={labelCls}>{t('properties.textStyle')}</span>
+          <div className="grid grid-cols-2 gap-1 rounded-[10px] border border-[var(--pg-border)] bg-[var(--pg-raised)] p-1">
             <button
-              key={fam}
               type="button"
-              onClick={() => onChange({ fontFamily: fam })}
-              className={`rounded border py-1 text-[11px] font-medium ${
-                fontFamily === fam
-                  ? 'border-indigo-500 bg-indigo-500/15 text-indigo-600 dark:text-indigo-300'
-                  : 'border-zinc-300 text-zinc-600 dark:border-zinc-700 dark:text-zinc-400'
+              onClick={() => onChange({ bold: !bold })}
+              title={t('properties.bold')}
+              aria-label={t('properties.bold')}
+              aria-pressed={bold}
+              className={`inline-flex h-7 items-center justify-center rounded-[6px] transition-[background-color,color] duration-150 ${
+                bold
+                  ? 'bg-[var(--pg-surface)] text-[var(--pg-text-primary)]'
+                  : 'text-[var(--pg-text-muted)] hover:text-[var(--pg-text-primary)]'
               }`}
             >
-              {t(
-                fam === 'sans'
-                  ? 'properties.fontSans'
-                  : fam === 'serif'
-                    ? 'properties.fontSerif'
-                    : 'properties.fontMono',
-              )}
+              <Bold className="h-3.5 w-3.5" strokeWidth={1.75} />
             </button>
-          ))}
-        </div>
-      </div>
-
-      <div>
-        <label className={labelCls}>{t('properties.fontSize')}</label>
-        <div className="flex items-center gap-2">
-          <input
-            type="range"
-            min={8}
-            max={48}
-            value={fontSize}
-            onChange={(e) => onChange({ fontSize: Number(e.target.value) })}
-            className="flex-1 accent-indigo-600"
-          />
-          <span className="w-8 text-right text-xs tabular-nums text-zinc-700 dark:text-zinc-200">
-            {fontSize}
-          </span>
-        </div>
-      </div>
-
-      <div className="flex items-center justify-between gap-1.5">
-        <div>
-          <label className={labelCls}>{t('properties.color')}</label>
-          <input
-            type="color"
-            value={color}
-            onChange={(e) => onChange({ color: e.target.value })}
-            className="h-7 w-10 cursor-pointer rounded border border-zinc-300 bg-transparent dark:border-zinc-700"
-          />
+            <button
+              type="button"
+              onClick={() => onChange({ italic: !italic })}
+              title={t('properties.italic')}
+              aria-label={t('properties.italic')}
+              aria-pressed={italic}
+              className={`inline-flex h-7 items-center justify-center rounded-[6px] transition-[background-color,color] duration-150 ${
+                italic
+                  ? 'bg-[var(--pg-surface)] text-[var(--pg-text-primary)]'
+                  : 'text-[var(--pg-text-muted)] hover:text-[var(--pg-text-primary)]'
+              }`}
+            >
+              <Italic className="h-3.5 w-3.5" strokeWidth={1.75} />
+            </button>
+          </div>
         </div>
 
         <div>
-          <label className={labelCls}>{t('properties.bold')}</label>
-          <button
-            type="button"
-            onClick={() => onChange({ bold: !bold })}
-            className={`inline-flex h-7 w-7 items-center justify-center rounded border text-xs ${
-              bold
-                ? 'border-indigo-500 bg-indigo-600 text-white'
-                : 'border-zinc-300 text-zinc-700 dark:border-zinc-700 dark:text-zinc-300'
-            }`}
-          >
-            <Bold className="h-3.5 w-3.5" />
-          </button>
-        </div>
-
-        <div>
-          <label className={labelCls}>{t('properties.italic')}</label>
-          <button
-            type="button"
-            onClick={() => onChange({ italic: !italic })}
-            className={`inline-flex h-7 w-7 items-center justify-center rounded border text-xs ${
-              italic
-                ? 'border-indigo-500 bg-indigo-600 text-white'
-                : 'border-zinc-300 text-zinc-700 dark:border-zinc-700 dark:text-zinc-300'
-            }`}
-          >
-            <Italic className="h-3.5 w-3.5" />
-          </button>
-        </div>
-
-        <div>
-          <label className={labelCls}>{t('properties.alignment')}</label>
-          <div className="flex rounded border border-zinc-300 dark:border-zinc-700">
-            {(['left', 'center', 'right'] as TextAlign[]).map((a) => (
-              <button
-                key={a}
-                type="button"
-                onClick={() => onChange({ align: a })}
-                className={`p-1.5 ${
-                  align === a
-                    ? 'bg-indigo-600 text-white'
-                    : 'text-zinc-600 dark:text-zinc-400'
-                }`}
-              >
-                {a === 'left' && <AlignLeft className="h-3 w-3" />}
-                {a === 'center' && <AlignCenter className="h-3 w-3" />}
-                {a === 'right' && <AlignRight className="h-3 w-3" />}
-              </button>
-            ))}
+          <span className={labelCls}>{t('properties.alignment')}</span>
+          <div className="grid grid-cols-3 gap-1 rounded-[10px] border border-[var(--pg-border)] bg-[var(--pg-raised)] p-1">
+            {(['left', 'center', 'right'] as TextAlign[]).map((a) => {
+              const active = align === a;
+              return (
+                <button
+                  key={a}
+                  type="button"
+                  onClick={() => onChange({ align: a })}
+                  aria-label={a}
+                  aria-pressed={active}
+                  className={`inline-flex h-7 items-center justify-center rounded-[6px] transition-[background-color,color] duration-150 ${
+                    active
+                      ? 'bg-[var(--pg-surface)] text-[var(--pg-text-primary)]'
+                      : 'text-[var(--pg-text-muted)] hover:text-[var(--pg-text-primary)]'
+                  }`}
+                >
+                  {a === 'left' && <AlignLeft className="h-3.5 w-3.5" strokeWidth={1.5} />}
+                  {a === 'center' && (
+                    <AlignCenter className="h-3.5 w-3.5" strokeWidth={1.5} />
+                  )}
+                  {a === 'right' && (
+                    <AlignRight className="h-3.5 w-3.5" strokeWidth={1.5} />
+                  )}
+                </button>
+              );
+            })}
           </div>
         </div>
       </div>
 
+      {selectedAnnotation?.type === 'text' && onInsertMathSymbol && (
+        <MathSymbolBar
+          defaultOpen={
+            hasMathSymbols(selectedAnnotation.text) ||
+            resolveFontDefinition(selectedAnnotation.fontFamily).category === 'math'
+          }
+          onInsertSymbol={onInsertMathSymbol}
+        />
+      )}
+
       {selectedAnnotation?.type === 'text' && (
-        <div className="space-y-2.5 border-t border-zinc-200 pt-2.5 dark:border-zinc-800">
+        <div className="space-y-4 border-t border-[var(--pg-border)] pt-4">
           <div>
-            <label className={labelCls}>{t('properties.textRotation')}</label>
-            <div className="grid grid-cols-4 gap-1">
+            <span className={labelCls}>{t('properties.textRotation')}</span>
+            <div className="grid grid-cols-4 gap-1 rounded-[10px] border border-[var(--pg-border)] bg-[var(--pg-raised)] p-1">
               {([0, 90, 180, 270] as Rotation[]).map((deg) => {
                 const current = selectedAnnotation.textRotation ?? 0;
+                const active = current === deg;
                 return (
                   <button
                     key={deg}
                     type="button"
+                    aria-pressed={active}
                     onClick={() => {
                       if (current === deg) return;
                       const wasVertical = current === 90 || current === 270;
@@ -210,11 +337,12 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
                         onUpdateSelected({ textRotation: deg });
                       }
                     }}
-                    className={`rounded border py-1 text-[11px] font-medium ${
-                      current === deg
-                        ? 'border-indigo-500 bg-indigo-500/15 text-indigo-600 dark:text-indigo-300'
-                        : 'border-zinc-300 text-zinc-600 dark:border-zinc-700 dark:text-zinc-400'
+                    className={`h-7 rounded-[6px] text-[11px] font-medium tabular-nums transition-[background-color,color] duration-150 ${
+                      active
+                        ? 'bg-[var(--pg-surface)] text-[var(--pg-text-primary)]'
+                        : 'text-[var(--pg-text-muted)] hover:text-[var(--pg-text-primary)]'
                     }`}
+                    style={{ fontFamily: 'var(--pg-font-mono)' }}
                   >
                     {deg}°
                   </button>
@@ -222,10 +350,9 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
               })}
             </div>
           </div>
-          <div className="flex items-center justify-between">
-            <span className="text-xs text-zinc-700 dark:text-zinc-300">
-              {t('properties.backgroundPatch')}
-            </span>
+
+          <label className="flex cursor-pointer items-center justify-between gap-2 text-[13px] text-[var(--pg-text-secondary)]">
+            <span>{t('properties.backgroundPatch')}</span>
             <input
               type="checkbox"
               checked={Boolean(backgroundColor && backgroundColor !== 'transparent')}
@@ -234,21 +361,18 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
                   backgroundColor: e.target.checked ? '#ffffff' : undefined,
                 })
               }
-              className="h-3.5 w-3.5 accent-indigo-600"
+              className="h-4 w-4 cursor-pointer rounded border-[var(--pg-border-strong)]"
             />
-          </div>
+          </label>
+
           {backgroundColor && backgroundColor !== 'transparent' && (
-            <div className="mt-2 flex items-center justify-between">
-              <span className="text-[11px] text-zinc-500 dark:text-zinc-400">
-                {t('properties.patchColor')}
-              </span>
-              <input
-                type="color"
-                value={backgroundColor}
-                onChange={(e) => onChange({ backgroundColor: e.target.value })}
-                className="h-6 w-10 cursor-pointer rounded border border-zinc-300 bg-transparent dark:border-zinc-700"
-              />
-            </div>
+            <SwatchPicker
+              label={t('properties.patchColor')}
+              value={backgroundColor}
+              swatches={PATCH_SWATCHES}
+              customLabel={t('properties.customColor')}
+              onChange={(next) => onChange({ backgroundColor: next })}
+            />
           )}
         </div>
       )}
@@ -258,17 +382,17 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
   return (
     <aside
       data-properties-panel="true"
-      className="flex w-60 shrink-0 flex-col border-l border-zinc-200 bg-zinc-50 p-3.5 dark:border-zinc-800 dark:bg-zinc-900"
+      className="flex w-64 shrink-0 flex-col border-l border-[var(--pg-border)] bg-[var(--pg-shell)] select-none"
     >
-      <div className="mb-3 flex items-center justify-between border-b border-zinc-200 pb-2 dark:border-zinc-800">
-        <span className="text-xs font-semibold uppercase tracking-wider text-zinc-500 dark:text-zinc-400">
+      <div className="flex h-11 shrink-0 items-center justify-between border-b border-[var(--pg-border)] px-4">
+        <span className="text-[13px] font-medium text-[var(--pg-text-primary)]">
           {selectedAnnotation
             ? t('properties.selection')
             : t('properties.toolDefaults', { tool: t(`tools.${activeTool}`) })}
         </span>
       </div>
 
-      <div className="flex-1 space-y-4 overflow-y-auto">
+      <div className="flex-1 space-y-5 overflow-y-auto p-4">
         {selectedAnnotation?.type === 'text' &&
           renderTextControls(
             selectedAnnotation.fontSize,
@@ -281,7 +405,8 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
             (patch) => onUpdateSelected(patch),
           )}
 
-        {!selectedAnnotation && activeTool === 'text' &&
+        {!selectedAnnotation &&
+          activeTool === 'text' &&
           renderTextControls(
             defaults.fontSize,
             defaults.fontFamily,
@@ -302,56 +427,88 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
           )}
 
         {!selectedAnnotation && activeTool === 'smartText' && (
-          <p className="rounded-lg bg-indigo-500/10 p-2.5 text-xs leading-relaxed text-indigo-700 dark:text-indigo-300">
-            {t('properties.smartTextHint')}
-          </p>
+          <div className="space-y-3">
+            <p className="rounded-xl border border-[var(--pg-border)] bg-[var(--pg-surface)] p-3.5 text-[12px] leading-[1.55] text-[var(--pg-text-secondary)]">
+              {t('properties.smartTextHint')}
+            </p>
+
+            {activePageTextStatus && (
+              <p className="px-0.5 text-[12px] leading-[1.45] text-[var(--pg-text-muted)]">
+                {activePageTextStatus.isScanning
+                  ? t('properties.scanningOcr')
+                  : activePageTextStatus.totalCount > 0
+                    ? t('properties.detectedSpansCount', {
+                        count: activePageTextStatus.totalCount,
+                      })
+                    : t('properties.noTextDetected')}
+              </p>
+            )}
+
+            {isTauriEnv() && onScanActivePageOcr && (
+              <button
+                type="button"
+                disabled={Boolean(activePageTextStatus?.isScanning)}
+                onClick={onScanActivePageOcr}
+                className="inline-flex h-9 w-full items-center justify-center gap-2 rounded-lg border border-[var(--pg-border-strong)] bg-[var(--pg-raised)] px-3 text-[13px] font-medium text-[var(--pg-text-primary)] transition-[background-color,transform] duration-150 hover:bg-[var(--pg-hover)] active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                {activePageTextStatus?.isScanning ? (
+                  <Loader2 className="h-4 w-4 animate-spin text-[var(--pg-accent)]" strokeWidth={1.75} />
+                ) : (
+                  <ScanText className="h-4 w-4" strokeWidth={1.5} />
+                )}
+                <span>
+                  {activePageTextStatus?.isScanning
+                    ? t('properties.scanningOcr')
+                    : t('properties.scanOcrButton')}
+                </span>
+              </button>
+            )}
+          </div>
         )}
 
         {(selectedAnnotation?.type === 'highlight' ||
           (!selectedAnnotation && activeTool === 'highlight')) && (
-          <div className="space-y-3">
-            <div>
-              <label className={labelCls}>{t('properties.color')}</label>
-              <input
-                type="color"
-                value={
-                  selectedAnnotation?.type === 'highlight'
-                    ? selectedAnnotation.fillColor
-                    : defaults.highlightColor
+          <div className="space-y-5">
+            <SwatchPicker
+              label={t('properties.color')}
+              value={
+                selectedAnnotation?.type === 'highlight'
+                  ? selectedAnnotation.fillColor
+                  : defaults.highlightColor
+              }
+              swatches={HIGHLIGHT_SWATCHES}
+              customLabel={t('properties.customColor')}
+              onChange={(color) => {
+                if (selectedAnnotation?.type === 'highlight') {
+                  onUpdateSelected({ fillColor: color });
+                } else {
+                  onChangeDefaults({ highlightColor: color });
                 }
-                onChange={(e) => {
-                  if (selectedAnnotation?.type === 'highlight') {
-                    onUpdateSelected({ fillColor: e.target.value });
-                  } else {
-                    onChangeDefaults({ highlightColor: e.target.value });
-                  }
-                }}
-                className="h-7 w-12 cursor-pointer rounded border border-zinc-300 dark:border-zinc-700"
-              />
-            </div>
-            <div>
-              <label className={labelCls}>{t('properties.opacity')}</label>
-              <input
-                type="range"
-                min={0.15}
-                max={0.75}
-                step={0.05}
-                value={
-                  selectedAnnotation?.type === 'highlight'
-                    ? selectedAnnotation.opacity
-                    : defaults.highlightOpacity
+              }}
+            />
+            <RangeRow
+              label={t('properties.opacity')}
+              min={0.15}
+              max={0.75}
+              step={0.05}
+              value={
+                selectedAnnotation?.type === 'highlight'
+                  ? selectedAnnotation.opacity
+                  : defaults.highlightOpacity
+              }
+              display={`${Math.round(
+                (selectedAnnotation?.type === 'highlight'
+                  ? selectedAnnotation.opacity
+                  : defaults.highlightOpacity) * 100,
+              )}%`}
+              onChange={(opacity) => {
+                if (selectedAnnotation?.type === 'highlight') {
+                  onUpdateSelected({ opacity });
+                } else {
+                  onChangeDefaults({ highlightOpacity: opacity });
                 }
-                onChange={(e) => {
-                  const opacity = parseFloat(e.target.value);
-                  if (selectedAnnotation?.type === 'highlight') {
-                    onUpdateSelected({ opacity });
-                  } else {
-                    onChangeDefaults({ highlightOpacity: opacity });
-                  }
-                }}
-                className="w-full accent-indigo-600"
-              />
-            </div>
+              }}
+            />
           </div>
         )}
 
@@ -362,96 +519,94 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
               activeTool === 'whiteout' ||
               activeTool === 'line' ||
               activeTool === 'arrow'))) && (
-          <div className="space-y-3">
+          <div className="space-y-5">
             {!selectedAnnotation && (
               <div>
-                <label className={labelCls}>{t('properties.shapeVariant')}</label>
-                <div className="grid grid-cols-2 gap-1">
-                  {(['rect', 'line', 'arrow', 'whiteout'] as ShapeVariant[]).map(
-                    (v) => (
+                <span className={labelCls}>{t('properties.shapeVariant')}</span>
+                <div className="grid grid-cols-2 gap-1 rounded-[10px] border border-[var(--pg-border)] bg-[var(--pg-raised)] p-1">
+                  {(['rect', 'line', 'arrow', 'whiteout'] as ShapeVariant[]).map((v) => {
+                    const active = shapeVariant === v;
+                    return (
                       <button
                         key={v}
                         type="button"
+                        aria-pressed={active}
                         onClick={() => onSelectShapeVariant(v)}
-                        className={`rounded border px-2 py-1 text-[11px] font-medium ${
-                          shapeVariant === v
-                            ? 'border-indigo-500 bg-indigo-500/15 text-indigo-600 dark:text-indigo-300'
-                            : 'border-zinc-300 text-zinc-600 dark:border-zinc-700 dark:text-zinc-400'
+                        className={`h-7 rounded-[6px] px-2 text-[12px] font-medium transition-[background-color,color] duration-150 ${
+                          active
+                            ? 'bg-[var(--pg-surface)] text-[var(--pg-text-primary)]'
+                            : 'text-[var(--pg-text-muted)] hover:text-[var(--pg-text-primary)]'
                         }`}
                       >
                         {t(`tools.${v}`)}
                       </button>
-                    ),
-                  )}
+                    );
+                  })}
                 </div>
               </div>
             )}
 
-            {(selectedAnnotation?.type === 'whiteout' ||
-              (!selectedAnnotation && activeTool === 'whiteout')) ? (
-              <div>
-                <label className={labelCls}>{t('properties.patchColor')}</label>
-                <input
-                  type="color"
-                  value={
-                    selectedAnnotation?.type === 'whiteout'
-                      ? selectedAnnotation.fillColor
-                      : defaults.whiteoutColor
+            {selectedAnnotation?.type === 'whiteout' ||
+            (!selectedAnnotation && activeTool === 'whiteout') ? (
+              <SwatchPicker
+                label={t('properties.patchColor')}
+                value={
+                  selectedAnnotation?.type === 'whiteout'
+                    ? selectedAnnotation.fillColor
+                    : defaults.whiteoutColor
+                }
+                swatches={PATCH_SWATCHES}
+                customLabel={t('properties.customColor')}
+                onChange={(color) => {
+                  if (selectedAnnotation?.type === 'whiteout') {
+                    onUpdateSelected({ fillColor: color });
+                  } else {
+                    onChangeDefaults({ whiteoutColor: color });
                   }
-                  onChange={(e) => {
-                    if (selectedAnnotation?.type === 'whiteout') {
-                      onUpdateSelected({ fillColor: e.target.value });
-                    } else {
-                      onChangeDefaults({ whiteoutColor: e.target.value });
-                    }
-                  }}
-                  className="h-7 w-12 cursor-pointer rounded border border-zinc-300 dark:border-zinc-700"
-                />
-              </div>
+                }}
+              />
             ) : (
               <>
-                <div>
-                  <label className={labelCls}>{t('properties.strokeColor')}</label>
-                  <input
-                    type="color"
-                    value={
-                      selectedAnnotation?.type === 'rect'
-                        ? selectedAnnotation.strokeColor
-                        : defaults.strokeColor
+                <SwatchPicker
+                  label={t('properties.strokeColor')}
+                  value={
+                    selectedAnnotation?.type === 'rect'
+                      ? selectedAnnotation.strokeColor
+                      : defaults.strokeColor
+                  }
+                  swatches={INK_SWATCHES}
+                  customLabel={t('properties.customColor')}
+                  onChange={(color) => {
+                    if (selectedAnnotation?.type === 'rect') {
+                      onUpdateSelected({ strokeColor: color });
+                    } else {
+                      onChangeDefaults({ strokeColor: color });
                     }
-                    onChange={(e) => {
-                      if (selectedAnnotation?.type === 'rect') {
-                        onUpdateSelected({ strokeColor: e.target.value });
-                      } else {
-                        onChangeDefaults({ strokeColor: e.target.value });
-                      }
-                    }}
-                    className="h-7 w-12 cursor-pointer rounded border border-zinc-300 dark:border-zinc-700"
-                  />
-                </div>
-                <div>
-                  <label className={labelCls}>{t('properties.strokeWidth')}</label>
-                  <input
-                    type="range"
-                    min={1}
-                    max={12}
-                    step={0.5}
-                    value={
-                      selectedAnnotation?.type === 'rect'
-                        ? selectedAnnotation.strokeWidth
-                        : defaults.strokeWidth
+                  }}
+                />
+                <RangeRow
+                  label={t('properties.strokeWidth')}
+                  min={1}
+                  max={12}
+                  step={0.5}
+                  value={
+                    selectedAnnotation?.type === 'rect'
+                      ? selectedAnnotation.strokeWidth
+                      : defaults.strokeWidth
+                  }
+                  display={`${
+                    selectedAnnotation?.type === 'rect'
+                      ? selectedAnnotation.strokeWidth
+                      : defaults.strokeWidth
+                  } px`}
+                  onChange={(strokeWidth) => {
+                    if (selectedAnnotation?.type === 'rect') {
+                      onUpdateSelected({ strokeWidth });
+                    } else {
+                      onChangeDefaults({ strokeWidth });
                     }
-                    onChange={(e) => {
-                      const strokeWidth = parseFloat(e.target.value);
-                      if (selectedAnnotation?.type === 'rect') {
-                        onUpdateSelected({ strokeWidth });
-                      } else {
-                        onChangeDefaults({ strokeWidth });
-                      }
-                    }}
-                    className="w-full accent-indigo-600"
-                  />
-                </div>
+                  }}
+                />
               </>
             )}
           </div>
@@ -459,92 +614,83 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
 
         {(selectedAnnotation?.type === 'line' ||
           selectedAnnotation?.type === 'arrow') && (
-          <div className="space-y-3">
-            <div>
-              <label className={labelCls}>{t('properties.strokeColor')}</label>
-              <input
-                type="color"
-                value={selectedAnnotation.color}
-                onChange={(e) => onUpdateSelected({ color: e.target.value })}
-                className="h-7 w-12 cursor-pointer rounded border border-zinc-300 dark:border-zinc-700"
-              />
-            </div>
-            <div>
-              <label className={labelCls}>{t('properties.strokeWidth')}</label>
-              <input
-                type="range"
-                min={1}
-                max={12}
-                step={0.5}
-                value={selectedAnnotation.strokeWidth}
-                onChange={(e) =>
-                  onUpdateSelected({ strokeWidth: parseFloat(e.target.value) })
-                }
-                className="w-full accent-indigo-600"
-              />
-            </div>
+          <div className="space-y-5">
+            <SwatchPicker
+              label={t('properties.strokeColor')}
+              value={selectedAnnotation.color}
+              swatches={INK_SWATCHES}
+              customLabel={t('properties.customColor')}
+              onChange={(color) => onUpdateSelected({ color })}
+            />
+            <RangeRow
+              label={t('properties.strokeWidth')}
+              min={1}
+              max={12}
+              step={0.5}
+              value={selectedAnnotation.strokeWidth}
+              display={`${selectedAnnotation.strokeWidth} px`}
+              onChange={(strokeWidth) => onUpdateSelected({ strokeWidth })}
+            />
           </div>
         )}
 
         {(selectedAnnotation?.type === 'draw' ||
           (!selectedAnnotation && activeTool === 'draw')) && (
-          <div className="space-y-3">
-            <div>
-              <label className={labelCls}>{t('properties.color')}</label>
-              <input
-                type="color"
-                value={
-                  selectedAnnotation?.type === 'draw'
-                    ? selectedAnnotation.color
-                    : defaults.drawColor
+          <div className="space-y-5">
+            <SwatchPicker
+              label={t('properties.color')}
+              value={
+                selectedAnnotation?.type === 'draw'
+                  ? selectedAnnotation.color
+                  : defaults.drawColor
+              }
+              swatches={INK_SWATCHES}
+              customLabel={t('properties.customColor')}
+              onChange={(color) => {
+                if (selectedAnnotation?.type === 'draw') {
+                  onUpdateSelected({ color });
+                } else {
+                  onChangeDefaults({ drawColor: color });
                 }
-                onChange={(e) => {
-                  if (selectedAnnotation?.type === 'draw') {
-                    onUpdateSelected({ color: e.target.value });
-                  } else {
-                    onChangeDefaults({ drawColor: e.target.value });
-                  }
-                }}
-                className="h-7 w-12 cursor-pointer rounded border border-zinc-300 dark:border-zinc-700"
-              />
-            </div>
-            <div>
-              <label className={labelCls}>{t('properties.strokeWidth')}</label>
-              <input
-                type="range"
-                min={1}
-                max={12}
-                step={0.5}
-                value={
-                  selectedAnnotation?.type === 'draw'
-                    ? selectedAnnotation.strokeWidth
-                    : defaults.drawWidth
+              }}
+            />
+            <RangeRow
+              label={t('properties.strokeWidth')}
+              min={1}
+              max={12}
+              step={0.5}
+              value={
+                selectedAnnotation?.type === 'draw'
+                  ? selectedAnnotation.strokeWidth
+                  : defaults.drawWidth
+              }
+              display={`${
+                selectedAnnotation?.type === 'draw'
+                  ? selectedAnnotation.strokeWidth
+                  : defaults.drawWidth
+              } px`}
+              onChange={(strokeWidth) => {
+                if (selectedAnnotation?.type === 'draw') {
+                  onUpdateSelected({ strokeWidth });
+                } else {
+                  onChangeDefaults({ drawWidth: strokeWidth });
                 }
-                onChange={(e) => {
-                  const strokeWidth = parseFloat(e.target.value);
-                  if (selectedAnnotation?.type === 'draw') {
-                    onUpdateSelected({ strokeWidth });
-                  } else {
-                    onChangeDefaults({ drawWidth: strokeWidth });
-                  }
-                }}
-                className="w-full accent-indigo-600"
-              />
-            </div>
+              }}
+            />
           </div>
         )}
 
         {!selectedAnnotation && activeTool === 'signature' && (
           <div className="space-y-3">
-            <p className="text-xs leading-relaxed text-zinc-600 dark:text-zinc-400">
+            <p className="rounded-xl border border-[var(--pg-border)] bg-[var(--pg-surface)] p-3.5 text-[12px] leading-[1.55] text-[var(--pg-text-secondary)]">
               {t('properties.signatureHint')}
             </p>
             <button
               type="button"
               onClick={onOpenSignatureModal}
-              className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg border border-zinc-300 bg-white px-3 py-1.5 text-xs font-medium text-zinc-800 hover:bg-zinc-100 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-100 dark:hover:bg-zinc-700"
+              className="inline-flex h-9 w-full items-center justify-center gap-2 rounded-lg border border-[var(--pg-border-strong)] bg-[var(--pg-raised)] px-3 text-[13px] font-medium text-[var(--pg-text-primary)] transition-[background-color,transform] duration-150 hover:bg-[var(--pg-hover)] active:scale-[0.98]"
             >
-              <PenLine className="h-3.5 w-3.5" />
+              <PenLine className="h-4 w-4" strokeWidth={1.5} />
               <span>{t('properties.changeSignature')}</span>
             </button>
           </div>
@@ -552,14 +698,16 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
       </div>
 
       {selectedAnnotation && (
-        <button
-          type="button"
-          onClick={onDeleteSelected}
-          className="mt-4 inline-flex w-full items-center justify-center gap-1.5 rounded-lg bg-rose-500/10 px-3 py-2 text-xs font-semibold text-rose-600 transition hover:bg-rose-500/20 dark:text-rose-400"
-        >
-          <Trash2 className="h-3.5 w-3.5" />
-          <span>{t('properties.deleteObject')}</span>
-        </button>
+        <div className="border-t border-[var(--pg-border)] p-4">
+          <button
+            type="button"
+            onClick={onDeleteSelected}
+            className="inline-flex h-9 w-full items-center justify-center gap-2 rounded-lg bg-[var(--pg-danger-soft)] px-3 text-[13px] font-medium text-[var(--pg-danger)] transition-[opacity,transform] duration-150 hover:opacity-90 active:scale-[0.98]"
+          >
+            <Trash2 className="h-4 w-4" strokeWidth={1.5} />
+            <span>{t('properties.deleteObject')}</span>
+          </button>
+        </div>
       )}
     </aside>
   );

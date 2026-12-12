@@ -13,7 +13,7 @@ import type {
   ToolType,
   ZoomMode,
 } from '../types/pdf';
-import { PageCanvas } from './PageCanvas';
+import { PageCanvas, type PageTextStatus } from './PageCanvas';
 
 interface SafariGestureEvent extends Event {
   scale: number;
@@ -40,6 +40,8 @@ interface DocumentViewerProps {
   defaults: ToolDefaults;
   activeSignature: { id?: string; dataUrl: string } | null;
   scrollToPageTrigger: { pageId: string; nonce: number } | null;
+  ocrTrigger: { pageId: string; nonce: number } | null;
+  onActivePageTextStatus?: (status: PageTextStatus) => void;
   onChangeZoom: (nextZoom: number, mode?: ZoomMode) => void;
   onActivePageVisible: (pageId: string) => void;
   onSelectAnnotation: (id: string | null) => void;
@@ -66,6 +68,8 @@ export const DocumentViewer: React.FC<DocumentViewerProps> = ({
   defaults,
   activeSignature,
   scrollToPageTrigger,
+  ocrTrigger,
+  onActivePageTextStatus,
   onChangeZoom,
   onActivePageVisible,
   onSelectAnnotation,
@@ -110,7 +114,7 @@ export const DocumentViewer: React.FC<DocumentViewerProps> = ({
         zoomModeRef.current === 'fitWidth'
           ? availW / visual.width
           : Math.min(availW / visual.width, availH / visual.height);
-      const clamped = Math.max(0.25, Math.min(3.5, next));
+      const clamped = clampZoom(next);
       zoomRef.current = clamped;
       onChangeZoomRef.current(clamped);
     };
@@ -283,7 +287,7 @@ export const DocumentViewer: React.FC<DocumentViewerProps> = ({
   return (
     <main
       ref={containerRef}
-      className="flex-1 overflow-auto bg-zinc-200/80 px-6 py-4 dark:bg-zinc-950"
+      className="flex-1 overflow-auto bg-[var(--pg-canvas)] px-8 py-6"
     >
       <div className="flex min-h-full flex-col items-center">
         {pages.map((page) => (
@@ -297,6 +301,9 @@ export const DocumentViewer: React.FC<DocumentViewerProps> = ({
             annotations={annotationsByPage[page.id] ?? []}
             selectedAnnotationId={selectedAnnotationId}
             activeSignature={activeSignature}
+            isActivePage={page.id === (activePageId ?? pages[0]?.id)}
+            ocrTrigger={ocrTrigger}
+            onPageTextStatus={onActivePageTextStatus}
             registerPageRef={registerPageRef}
             onSelectAnnotation={onSelectAnnotation}
             onAddAnnotation={(ann) => onAddAnnotation(page.id, ann)}

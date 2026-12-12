@@ -10,6 +10,21 @@ export interface TextStripTarget {
   fontSize: number;
 }
 
+export interface OcrTextBox {
+  text: string;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+export async function ocrPageImage(imageBytes: Uint8Array): Promise<OcrTextBox[]> {
+  if (!isTauriEnv() || imageBytes.length === 0) {
+    return [];
+  }
+  return invoke<OcrTextBox[]>('ocr_page_image', imageBytes);
+}
+
 export async function stripPdfTextRegions(
   pdfBytes: Uint8Array,
   targets: TextStripTarget[],

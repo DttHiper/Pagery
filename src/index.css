@@ -1,97 +1,339 @@
 @import "tailwindcss";
+@import "./styles/fonts.css";
 @custom-variant dark (&:where(.dark, .dark *));
 
-@font-face {
-  font-family: "Noto Sans";
-  src: url("./assets/fonts/NotoSans-Regular.ttf") format("truetype");
-  font-weight: 400;
-  font-style: normal;
-  font-display: swap;
+:root {
+  color-scheme: light;
+  --pg-canvas: #e8e6e1;
+  --pg-shell: #f5f4f0;
+  --pg-header: #faf9f6;
+  --pg-surface: #ffffff;
+  --pg-raised: #eeece6;
+  --pg-hover: #e5e2db;
+  --pg-active-row: #eae7e0;
+  --pg-border: rgba(24, 24, 23, 0.09);
+  --pg-border-strong: rgba(24, 24, 23, 0.17);
+  --pg-text-primary: #181817;
+  --pg-text-secondary: #54524d;
+  --pg-text-muted: #6c6962;
+  --pg-btn-primary-bg: #181817;
+  --pg-btn-primary-hover: #2c2b29;
+  --pg-btn-primary-fg: #faf9f6;
+  --pg-accent: #c24724;
+  --pg-accent-hover: #a93b1b;
+  --pg-accent-soft: rgba(194, 71, 36, 0.1);
+  --pg-accent-text: #b33f1d;
+  --pg-accent-fg: #ffffff;
+  --pg-success: #15803d;
+  --pg-success-soft: rgba(21, 128, 61, 0.1);
+  --pg-warning: #b45309;
+  --pg-danger: #c92a2a;
+  --pg-danger-soft: rgba(201, 42, 42, 0.1);
+  --pg-highlight-top: inset 0 1px 0 rgba(255, 255, 255, 0.7);
+  --pg-shadow-sheet: 0 8px 24px rgba(24, 24, 23, 0.1), 0 1px 3px rgba(24, 24, 23, 0.07);
+  --pg-shadow-float: 0 12px 32px rgba(24, 24, 23, 0.12), 0 0 0 1px rgba(24, 24, 23, 0.08);
+  --pg-scrollbar-thumb: rgba(84, 82, 77, 0.42);
+  --pg-scrollbar-track: transparent;
+  --pg-ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --pg-font-ui: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI Variable", "Segoe UI", "Noto Sans", sans-serif;
+  --pg-font-editorial: "Noto Serif", Georgia, serif;
+  --pg-font-mono: "Noto Sans Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
 }
 
-@font-face {
-  font-family: "Noto Sans";
-  src: url("./assets/fonts/NotoSans-Bold.ttf") format("truetype");
-  font-weight: 700;
-  font-style: normal;
-  font-display: swap;
-}
-
-@font-face {
-  font-family: "Noto Sans";
-  src: url("./assets/fonts/NotoSans-Italic.ttf") format("truetype");
-  font-weight: 400;
-  font-style: italic;
-  font-display: swap;
-}
-
-@font-face {
-  font-family: "Noto Sans";
-  src: url("./assets/fonts/NotoSans-BoldItalic.ttf") format("truetype");
-  font-weight: 700;
-  font-style: italic;
-  font-display: swap;
-}
-
-@font-face {
-  font-family: "Noto Serif";
-  src: url("./assets/fonts/NotoSerif-Regular.ttf") format("truetype");
-  font-weight: 400;
-  font-style: normal;
-  font-display: swap;
-}
-
-@font-face {
-  font-family: "Noto Serif";
-  src: url("./assets/fonts/NotoSerif-Bold.ttf") format("truetype");
-  font-weight: 700;
-  font-style: normal;
-  font-display: swap;
-}
-
-@font-face {
-  font-family: "Noto Serif";
-  src: url("./assets/fonts/NotoSerif-Italic.ttf") format("truetype");
-  font-weight: 400;
-  font-style: italic;
-  font-display: swap;
-}
-
-@font-face {
-  font-family: "Noto Serif";
-  src: url("./assets/fonts/NotoSerif-BoldItalic.ttf") format("truetype");
-  font-weight: 700;
-  font-style: italic;
-  font-display: swap;
-}
-
-@font-face {
-  font-family: "Noto Sans Mono";
-  src: url("./assets/fonts/NotoSansMono-Regular.ttf") format("truetype");
-  font-weight: 400;
-  font-style: normal;
-  font-display: swap;
-}
-
-@font-face {
-  font-family: "Noto Sans Mono";
-  src: url("./assets/fonts/NotoSansMono-Bold.ttf") format("truetype");
-  font-weight: 700;
-  font-style: normal;
-  font-display: swap;
+:root.dark {
+  color-scheme: dark;
+  --pg-canvas: #111112;
+  --pg-shell: #161618;
+  --pg-header: #141416;
+  --pg-surface: #1c1c1f;
+  --pg-raised: #242428;
+  --pg-hover: #2c2c31;
+  --pg-active-row: #28282d;
+  --pg-border: rgba(237, 237, 236, 0.08);
+  --pg-border-strong: rgba(237, 237, 236, 0.15);
+  --pg-text-primary: #ededec;
+  --pg-text-secondary: #a1a1a6;
+  --pg-text-muted: #8a8a91;
+  --pg-btn-primary-bg: #ededec;
+  --pg-btn-primary-hover: #ffffff;
+  --pg-btn-primary-fg: #141416;
+  --pg-accent: #e56b48;
+  --pg-accent-hover: #ec7c5b;
+  --pg-accent-soft: rgba(229, 107, 72, 0.14);
+  --pg-accent-text: #f08060;
+  --pg-accent-fg: #141416;
+  --pg-success: #4cc38a;
+  --pg-success-soft: rgba(76, 195, 138, 0.14);
+  --pg-warning: #e5a93b;
+  --pg-danger: #e55353;
+  --pg-danger-soft: rgba(229, 83, 83, 0.14);
+  --pg-highlight-top: inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  --pg-shadow-sheet: 0 12px 32px rgba(0, 0, 0, 0.48), 0 1px 3px rgba(0, 0, 0, 0.32);
+  --pg-shadow-float: 0 16px 40px rgba(0, 0, 0, 0.55), 0 0 0 1px rgba(237, 237, 236, 0.09);
+  --pg-scrollbar-thumb: rgba(161, 161, 166, 0.42);
+  --pg-scrollbar-track: transparent;
 }
 
 @layer base {
+  html {
+    accent-color: var(--pg-accent);
+  }
+
   html,
   body,
   #root {
     height: 100%;
     margin: 0;
-    font-family: "Noto Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    background-color: var(--pg-canvas);
+    color: var(--pg-text-primary);
+    font-family: var(--pg-font-ui);
+  }
+
+  ::selection {
+    background-color: var(--pg-accent-soft);
+    color: var(--pg-text-primary);
+  }
+
+  :where(button, a, input, select, textarea, [tabindex]):focus-visible {
+    outline: 2px solid var(--pg-accent);
+    outline-offset: 2px;
+  }
+
+  textarea[data-inline-pdf-editor="true"]:focus-visible {
+    outline: none;
   }
 }
 
 * {
-  scrollbar-width: thin;
-  scrollbar-color: rgba(113, 113, 122, 0.35) transparent;
+  scrollbar-color: var(--pg-scrollbar-thumb) var(--pg-scrollbar-track);
+}
+
+@supports not (scrollbar-color: auto) {
+  *::-webkit-scrollbar {
+    width: 10px;
+    height: 10px;
+  }
+
+  *::-webkit-scrollbar-thumb {
+    background: var(--pg-scrollbar-thumb);
+    border-radius: 999px;
+    border: 2px solid transparent;
+    background-clip: content-box;
+  }
+
+  *::-webkit-scrollbar-track {
+    background: var(--pg-scrollbar-track);
+  }
+}
+
+/* Native top-layer modal dialogs (Modern Web Guidance) */
+dialog.pg-dialog {
+  margin: auto;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--pg-text-primary);
+  max-width: calc(100vw - 32px);
+  max-height: calc(100dvh - 32px);
+  overflow: visible;
+  opacity: 0;
+  transition-property: opacity, transform, display, overlay;
+  transition-duration: 200ms;
+  transition-timing-function: var(--pg-ease);
+  transition-behavior: allow-discrete;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  dialog.pg-dialog {
+    transform: translateY(8px) scale(0.98);
+  }
+}
+
+dialog.pg-dialog:modal {
+  overscroll-behavior: contain;
+}
+
+dialog.pg-dialog[open] {
+  display: block;
+  opacity: 1;
+}
+
+@starting-style {
+  dialog.pg-dialog[open] {
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  dialog.pg-dialog[open] {
+    transform: translateY(0) scale(1);
+  }
+
+  @starting-style {
+    dialog.pg-dialog[open] {
+      transform: translateY(8px) scale(0.98);
+    }
+  }
+}
+
+dialog.pg-dialog::backdrop {
+  overflow: hidden;
+  overscroll-behavior: contain;
+  background-color: rgba(0, 0, 0, 0);
+  transition-property: background-color, display, overlay;
+  transition-duration: 200ms;
+  transition-timing-function: var(--pg-ease);
+  transition-behavior: allow-discrete;
+}
+
+dialog.pg-dialog[open]::backdrop {
+  background-color: rgba(10, 10, 11, 0.58);
+}
+
+@starting-style {
+  dialog.pg-dialog[open]::backdrop {
+    background-color: rgba(0, 0, 0, 0);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  dialog.pg-dialog,
+  dialog.pg-dialog::backdrop {
+    transition-duration: 80ms;
+  }
+}
+
+/* Brand-consistent native range slider (Modern Web Guidance) */
+input[type="range"].pg-slider {
+  --slider-track-size: 4px;
+  --slider-thumb-size: 14px;
+  --slider-track-radius: 999px;
+  --slider-thumb-radius: 999px;
+  --slider-track-color: var(--pg-border-strong);
+  --slider-fill-color: var(--pg-accent);
+  --slider-thumb-color: var(--pg-text-primary);
+  --slider-direction: to right;
+  --slider-progress: clamp(
+    0%,
+    calc(progress(var(--control-value, 50), var(--attr-min, 0), var(--attr-max, 100)) * 100%),
+    100%
+  );
+  appearance: none;
+  inline-size: 100%;
+  block-size: 24px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+}
+
+@supports not (opacity: progress(1, 0, 100)) {
+  input[type="range"].pg-slider {
+    --slider-progress: clamp(
+      0%,
+      calc(
+        (var(--control-value, 50) - var(--attr-min, 0)) /
+          (var(--attr-max, 100) - var(--attr-min, 0)) * 100%
+      ),
+      100%
+    );
+  }
+}
+
+input[type="range"].pg-slider::-webkit-slider-runnable-track {
+  block-size: var(--slider-track-size);
+  border: 0;
+  border-radius: var(--slider-track-radius);
+  background: linear-gradient(
+    var(--slider-direction),
+    var(--slider-fill-color) var(--slider-progress),
+    var(--slider-track-color) var(--slider-progress)
+  );
+}
+
+input[type="range"].pg-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  inline-size: var(--slider-thumb-size);
+  block-size: var(--slider-thumb-size);
+  margin-block-start: calc((var(--slider-track-size) - var(--slider-thumb-size)) / 2);
+  border: 2px solid var(--pg-surface);
+  border-radius: var(--slider-thumb-radius);
+  background: var(--slider-thumb-color);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.25);
+}
+
+input[type="range"].pg-slider::-moz-range-track {
+  block-size: var(--slider-track-size);
+  border: 0;
+  border-radius: var(--slider-track-radius);
+  background: var(--slider-track-color);
+}
+
+input[type="range"].pg-slider::-moz-range-progress {
+  block-size: var(--slider-track-size);
+  border-radius: var(--slider-track-radius);
+  background: var(--slider-fill-color);
+}
+
+input[type="range"].pg-slider::-moz-range-thumb {
+  inline-size: var(--slider-thumb-size);
+  block-size: var(--slider-thumb-size);
+  border: 2px solid var(--pg-surface);
+  border-radius: var(--slider-thumb-radius);
+  background: var(--slider-thumb-color);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.25);
+}
+
+input[type="range"].pg-slider:focus-visible {
+  outline: 2px solid var(--pg-accent);
+  outline-offset: 2px;
+  border-radius: 6px;
+}
+
+input[type="range"].pg-slider:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+/* Signature detail: tactile monochrome keycap */
+.pg-kbd {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 20px;
+  min-width: 20px;
+  padding: 0 6px;
+  border-radius: 5px;
+  border: 1px solid var(--pg-border-strong);
+  background-color: var(--pg-raised);
+  box-shadow: 0 1px 0 var(--pg-border-strong);
+  color: var(--pg-text-secondary);
+  font-family: var(--pg-font-mono);
+  font-size: 11px;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+@keyframes pg-enter {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.pg-enter {
+  animation: pg-enter 320ms var(--pg-ease) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pg-enter {
+    animation: none;
+  }
 }

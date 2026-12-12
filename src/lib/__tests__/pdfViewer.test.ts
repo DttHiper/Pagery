@@ -1,9 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import {
+  buildOcrTextSpans,
   buildSmartTextSpans,
   calibrateInlineFontSize,
+  computeSafeCanvasSize,
   detectFontStyle,
   enforceSmoothCanvasContext,
+  mergeNonOverlappingOcrSpans,
+  sampleCanvasTextColor,
 } from '../pdfViewer';
 
 describe('enforceSmoothCanvasContext', () => {
@@ -157,5 +161,109 @@ describe('buildSmartTextSpans', () => {
     );
     expect(calibrated).toBeGreaterThanOrEqual(12 * 0.72);
     expect(calibrated).toBeLessThanOrEqual(12);
+  });
+
+  it('merges narrow glyphs, large slide headings, and mirrored Y transforms cleanly', () => {
+    // Narrow glyph 'i' with width 0.4 + neighbor should not inflate to 6pt
+    const narrowSpans = buildSmartTextSpans(
+      [
+        { str: 'i', transform: [10, 0, 0, 10, 50, 700], width: 0.4, height: 10 },
+        { str: 'n', transform: [10, 0, 0, 10, 50.5, 700], width: 5, height: 10 },
+      ],
+      [1, 0, 0, -1, 0, 800],
+    );
+    expect(narrowSpans).toHaveLength(1);
+    expect(narrowSpans[0].text).toBe('in');
+    expect(narrowSpans[0].source).toBe('pdf');
+
+    // Large 72pt slide heading with negative kerning (-8pt) and slight font size delta
+    const largeSpans = buildSmartTextSpans(
+      [
+        { str: 'EQUIVALENT', transform: [72, 0, 0, 72, 100, 1200], width: 420, height: 72 },
+        { str: 'FORM', transform: [68, 0, 0, 68, 512, 1200], width: 180, height: 68 },
+      ],
+      [1, 0, 0, -1, 0, 1536],
+    );
+    expect(largeSpans).toHaveLength(1);
+    expect(largeSpans[0].text).toBe('EQUIVALENTFORM');
+
+    // Mirrored negative-Y text transform aligns on the same baseline as upright text
+    const mirrored = buildSmartTextSpans(
+      [
+        { str: 'Alpha', transform: [14, 0, 0, 14, 40, 500], width: 35, height: 14 },
+        { str: 'Beta', transform: [14, 0, 0, -14, 80, 500], width: 30, height: 14 },
+      ],
+      [1, 0, 0, -1, 0, 800],
+    );
+    expect(mirrored).toHaveLength(1);
+    expect(mirrored[0].text).toBe('Alpha Beta');
+  });
+});
+
+describe('OCR spans, safe canvas sizing, and dark background ink sampling', () => {
+  it('converts normalized OCR boxes into visual and rotation-invariant PDF spans and deduplicates overlap', () => {
+    const cropBox = { x: 0, y: 0, width: 2752, height: 1536 };
+    const ocrSpans = buildOcrTextSpans(
+      [
+        { text: 'EQUIVALENT FORM', x: 0.1, y: 0.2, width: 0.4, height: 0.05 },
+        { text: 'Overlap Native', x: 0.05, y: 0.05, width: 0.1, height: 0.03 },
+      ],
+      2752,
+      1536,
+      cropBox,
+      0,
+    );
+    expect(ocrSpans).toHaveLength(2);
+    expect(ocrSpans[0].source).toBe('ocr');
+    expect(ocrSpans[0].rawOrigins).toEqual([]);
+    expect(ocrSpans[0].x).toBeCloseTo(275.2, 1);
+    expect(ocrSpans[0].y).toBeCloseTo(307.2, 1);
+    expect(ocrSpans[0].fontSize).toBeGreaterThan(50);
+
+    const nativeSpan = {
+      ...ocrSpans[1],
+      id: 'span-0',
+      source: 'pdf' as const,
+      rawOrigins: [{ x: 140, y: 1450 }],
+    };
+    const merged = mergeNonOverlappingOcrSpans([nativeSpan], ocrSpans);
+    expect(merged).toHaveLength(2);
+    expect(merged.map((s) => s.text)).toEqual(['Overlap Native', 'EQUIVALENT FORM']);
+  });
+
+  it('caps large slide canvas backing stores within safe WebKit pixel limits', () => {
+    const safe = computeSafeCanvasSize(2752 * 3, 1536 * 3, 2);
+    expect(safe.width).toBeLessThanOrEqual(8192);
+    expect(safe.height).toBeLessThanOrEqual(8192);
+    expect(safe.width * safe.height).toBeLessThanOrEqual(12_000_000);
+    expect(safe.scaleX).toBeGreaterThan(0);
+    expect(safe.scaleY).toBeGreaterThan(0);
+  });
+
+  it('samples white text accurately on pure black (#000000) backgrounds without channel fallback bug', () => {
+    const pixelData = new Uint8ClampedArray(10 * 10 * 4);
+    for (let i = 0; i < 10 * 10; i += 1) {
+      // Half black background, half bright white ink
+      const isInk = i % 2 === 0;
+      pixelData[i * 4] = isInk ? 250 : 0;
+      pixelData[i * 4 + 1] = isInk ? 250 : 0;
+      pixelData[i * 4 + 2] = isInk ? 250 : 0;
+      pixelData[i * 4 + 3] = 255;
+    }
+    const fakeCanvas = {
+      width: 100,
+      height: 100,
+      getContext: () => ({
+        getImageData: () => ({ data: pixelData }),
+      }),
+    } as unknown as HTMLCanvasElement;
+
+    const ink = sampleCanvasTextColor(
+      fakeCanvas,
+      { x: 10, y: 10, width: 10, height: 10 },
+      '#000000',
+      { scaleX: 1, scaleY: 1 },
+    );
+    expect(ink).toBe('#fafafa');
   });
 });

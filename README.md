@@ -1,4 +1,4 @@
-# Pagery (v1.3.6)
+# Pagery (v1.4.0)
 
 [![Release](https://img.shields.io/github/v/release/DttHiper/Pagery?color=6366f1&label=Release)](https://github.com/DttHiper/Pagery/releases/latest)
 [![Downloads](https://img.shields.io/github/downloads/DttHiper/Pagery/total?color=4f46e5&label=Downloads)](https://github.com/DttHiper/Pagery/releases)
@@ -27,8 +27,8 @@
   - Rotate pages (`90° CW` / `90° CCW`), duplicate pages, delete pages, extract selected pages to a new PDF, and merge/insert another local PDF.
 - **Editing & Annotation Tools**
   - **Select (`V`)**: Select, drag, resize, edit properties, or delete (`Delete` / `Backspace`) placed objects.
-  - **Text Box (`T`)**: Add UTF-8 text (including Turkish characters `ğ ş ı İ ö ü ç`) using bundled **Noto Sans**, **Noto Serif**, and **Noto Sans Mono** fonts, with configurable family, size, bold, italic, color, alignment, and optional opaque background patch.
-  - **Direct PDF Text Edit (`E` or Double-Click in `V`)**: Click existing PDF text (or double-click in Select mode) to detect its font family (Serif/Sans/Mono), bold/italic style, calibrated size, and ink color, edit seamlessly inline with zero character/symbol clipping, drag across vector equations/images to edit non-text regions, and rewrite the PDF content stream directly via Rust (`lopdf`) on export.
+  - **Text Box (`T`) & 60 Studio Fonts**: Add UTF-8 text (including Turkish characters `ğ ş ı İ ö ü ç`) and full Unicode mathematical expressions using **60 locally bundled open-source fonts** across 6 categories (**Sans**, **Serif**, **Math & Academic**, **Monospace**, **Display**, **Handwriting** — 10 fonts each), searchable font picker with recent history, quick **Math & Symbols** insertion bar, configurable size, bold, italic, color, alignment, and optional opaque background patch.
+  - **Direct PDF Text Edit (`E` or Double-Click in `V`)**: Click existing PDF text (or double-click in Select mode) to automatically match the exact or closest bundled font, bold/italic style, calibrated baseline & size (zero vertical jump between editing, preview, and PDF export), and ink color, edit seamlessly inline, drag across vector equations/images to edit non-text regions, and rewrite the PDF content stream directly via Rust (`lopdf`) on export. For scanned, image-only, or rasterized slide-deck PDFs (such as NotebookLM exports), Pagery pre-scans visible pages in the background using dual-pass offline OS OCR (**Apple Vision** Accurate + Fast on macOS, **Windows Media OCR** on Windows) combined with a local visual line-recovery and mathematical formula recognizer (`∀ ∃ ε ⟹ |xₙ - xₘ| ∑ ∫ √ ∞ ℝ ℕ ℤ`). Per-run glyph fallback via **Noto Sans Math** and **STIX Two Math** guarantees zero missing-glyph boxes when saving any mathematical expression in any font.
   - **Highlight (`H`) & Shapes (`R`)**: Semi-transparent highlighter, rectangle, line, arrow, and solid whiteout/redact box.
   - **Draw (`P`) & Signature (`S`)**: Smooth freehand pen tool and Signature Studio (draw with mouse/trackpad or import a local PNG) with local persistence across documents.
 - **Accurate Export & Compression**
@@ -36,7 +36,8 @@
   - **Rotation & CropBox aware export**: Accurate top-left UI to bottom-left PDF coordinate mapping for `0°`, `90°`, `180°`, and `270°` rotated pages and non-zero CropBox offsets.
   - **Compress Export**: Local rasterize-and-downscale JPEG export with adjustable quality slider to shrink large scanned PDFs.
 - **UI/UX, Localization & Updates**
-  - Minimalist studio interface with Dark Mode (default) and Light Mode toggle.
+  - Redesigned studio workspace featuring a quiet top action header, dedicated left vertical tool rail, bottom page-navigation and zoom status bar, asymmetric editorial welcome screen, and native `<dialog>` modals.
+  - Matte-graphite Dark Mode (default) and archival-paper Light Mode with a proofing-vermilion accent and keyboard-accessible focus states.
   - Instant **English (`en`)** and **Turkish (`tr`)** language switcher.
   - Built-in in-app auto-updater on startup (with **Update Now** automatic download, install & relaunch with live download/install progress bar, **Remind Me Later**, and **Skip This Version**) plus **Check for Updates...** in the native application menu.
 
@@ -71,7 +72,7 @@
 - **Desktop Shell**: Tauri v2 (Rust) with `@tauri-apps/plugin-dialog` & `@tauri-apps/plugin-fs`
 - **Frontend**: React 19, TypeScript, Vite, Tailwind CSS v4, `lucide-react`
 - **PDF Rendering**: `pdfjs-dist` (locally bundled worker)
-- **PDF Manipulation & Export**: `pdf-lib` + `@pdf-lib/fontkit` with locally bundled SIL OFL 1.1 `NotoSans-Regular.ttf` and `NotoSans-Bold.ttf`
+- **PDF Manipulation & Export**: `pdf-lib` + `@pdf-lib/fontkit` with 60 locally bundled SIL OFL 1.1 static `.ttf` fonts (including `NotoSansMath-Regular.ttf` and `STIXTwoMath-Regular.ttf` for 100% Unicode math symbol coverage)
 
 ---
 
@@ -137,26 +138,29 @@ Pagery/
 │   ├── vite-env.d.ts
 │   ├── assets/
 │   │   └── fonts/
-│   │       ├── NotoSans-Regular.ttf
-│   │       ├── NotoSans-Bold.ttf
-│   │       ├── NotoSans-Italic.ttf
-│   │       ├── NotoSans-BoldItalic.ttf
-│   │       ├── NotoSerif-Regular.ttf
-│   │       ├── NotoSerif-Bold.ttf
-│   │       ├── NotoSerif-Italic.ttf
-│   │       ├── NotoSerif-BoldItalic.ttf
-│   │       ├── NotoSansMono-Regular.ttf
-│   │       ├── NotoSansMono-Bold.ttf
+│   │       ├── NotoSans-*.ttf / NotoSerif-*.ttf / NotoSansMono-*.ttf
+│   │       ├── math/
+│   │       │   ├── NotoSansMath-Regular.ttf
+│   │       │   └── STIXTwoMath-Regular.ttf
+│   │       ├── catalog/                  # 55 curated SIL OFL 1.1 static TTF families
 │   │       └── OFL.txt
+│   ├── styles/
+│   │   └── fonts.css
 │   ├── components/
 │   │   ├── AnnotationOverlay.tsx
 │   │   ├── CompressModal.tsx
 │   │   ├── DocumentViewer.tsx
+│   │   ├── FontPicker.tsx
+│   │   ├── MathSymbolBar.tsx
+│   │   ├── ModalDialog.tsx
 │   │   ├── PageCanvas.tsx
+│   │   ├── PageryMark.tsx
 │   │   ├── PropertiesPanel.tsx
 │   │   ├── SignatureModal.tsx
+│   │   ├── StatusBar.tsx
 │   │   ├── ThumbnailSidebar.tsx
 │   │   ├── ToastBanner.tsx
+│   │   ├── ToolRail.tsx
 │   │   ├── TopToolbar.tsx
 │   │   ├── UpdateModal.tsx
 │   │   └── WelcomeScreen.tsx
@@ -167,11 +171,15 @@ Pagery/
 │   ├── lib/
 │   │   ├── __tests__/
 │   │   │   ├── documentReducer.test.ts
+│   │   │   ├── mathOcrAndFonts.test.ts
 │   │   │   ├── pdfCoordinates.test.ts
 │   │   │   ├── pdfExportIntegration.test.ts
 │   │   │   ├── pdfViewer.test.ts
 │   │   │   ├── textEditHelpers.test.ts
 │   │   │   └── zoomUtils.test.ts
+│   │   ├── fontCatalog.ts
+│   │   ├── fontMatcher.ts
+│   │   ├── mathOcrEngine.ts
 │   │   ├── pdfCoordinates.ts
 │   │   ├── pdfExporter.ts
 │   │   ├── pdfViewer.ts
@@ -193,9 +201,11 @@ Pagery/
     └── src/
         ├── main.rs
         ├── lib.rs
+        ├── ocr_macos.m
         └── commands/
             ├── mod.rs
             ├── files.rs
+            ├── ocr.rs
             ├── pdf_edit.rs
             ├── signatures.rs
             └── updater.rs

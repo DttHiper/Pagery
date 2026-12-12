@@ -1,15 +1,5 @@
 import fontkit from '@pdf-lib/fontkit';
 import { PDFDocument, degrees, rgb, type PDFFont, type PDFPage } from 'pdf-lib';
-import notoSansRegularUrl from '../assets/fonts/NotoSans-Regular.ttf?url';
-import notoSansBoldUrl from '../assets/fonts/NotoSans-Bold.ttf?url';
-import notoSansItalicUrl from '../assets/fonts/NotoSans-Italic.ttf?url';
-import notoSansBoldItalicUrl from '../assets/fonts/NotoSans-BoldItalic.ttf?url';
-import notoSerifRegularUrl from '../assets/fonts/NotoSerif-Regular.ttf?url';
-import notoSerifBoldUrl from '../assets/fonts/NotoSerif-Bold.ttf?url';
-import notoSerifItalicUrl from '../assets/fonts/NotoSerif-Italic.ttf?url';
-import notoSerifBoldItalicUrl from '../assets/fonts/NotoSerif-BoldItalic.ttf?url';
-import notoMonoRegularUrl from '../assets/fonts/NotoSansMono-Regular.ttf?url';
-import notoMonoBoldUrl from '../assets/fonts/NotoSansMono-Bold.ttf?url';
 import type {
   Annotation,
   DrawAnnotation,
@@ -23,6 +13,12 @@ import type {
   SignatureAnnotation,
   TextAnnotation,
 } from '../types/pdf';
+import {
+  loadFontBytes,
+  normalizeFontId,
+  resolveFontDefinition,
+  resolveFontRelativeFile,
+} from './fontCatalog';
 import {
   getVisualPageSize,
   normalizeRotation,
@@ -50,49 +46,110 @@ export interface FontBytePair {
   variants?: Partial<Record<FontVariantKey, Uint8Array>>;
 }
 
-const FONT_URLS: Record<FontVariantKey, string> = {
-  'sans-regular': notoSansRegularUrl,
-  'sans-bold': notoSansBoldUrl,
-  'sans-italic': notoSansItalicUrl,
-  'sans-bold-italic': notoSansBoldItalicUrl,
-  'serif-regular': notoSerifRegularUrl,
-  'serif-bold': notoSerifBoldUrl,
-  'serif-italic': notoSerifItalicUrl,
-  'serif-bold-italic': notoSerifBoldItalicUrl,
-  'mono-regular': notoMonoRegularUrl,
-  'mono-bold': notoMonoBoldUrl,
-};
-
-const cachedVariantBytes = new Map<FontVariantKey, Promise<Uint8Array>>();
-
-async function loadFontVariantBytes(key: FontVariantKey): Promise<Uint8Array> {
-  let promise = cachedVariantBytes.get(key);
-  if (!promise) {
-    promise = (async () => {
-      const res = await fetch(FONT_URLS[key]);
-      if (!res.ok) {
-        throw new Error(`Failed to load bundled local font ${key}`);
-      }
-      return new Uint8Array(await res.arrayBuffer());
-    })();
-    cachedVariantBytes.set(key, promise);
-  }
-  return promise;
+interface EmbeddedFontEntry {
+  pdfFont: PDFFont;
+  hasGlyph: (codePoint: number) => boolean;
 }
 
 export function resolveFontVariantKey(
-  family: FontFamily = 'sans',
+  family: FontFamily = 'noto-sans',
   bold = false,
   italic = false,
 ): FontVariantKey {
-  if (family === 'mono') {
+  const def = resolveFontDefinition(family);
+  if (def.category === 'mono') {
     return bold ? 'mono-bold' : 'mono-regular';
   }
-  const prefix = family === 'serif' ? 'serif' : 'sans';
+  const prefix = def.category === 'serif' || def.category === 'math' ? 'serif' : 'sans';
   if (bold && italic) return `${prefix}-bold-italic`;
   if (bold) return `${prefix}-bold`;
   if (italic) return `${prefix}-italic`;
   return `${prefix}-regular`;
+}
+
+function createGlyphChecker(bytes: Uint8Array): (cp: number) => boolean {
+  try {
+    const fk = fontkit.create(bytes as unknown as Buffer);
+    if (fk && typeof fk.hasGlyphForCodePoint === 'function') {
+      return (cp: number) => {
+        try {
+          return Boolean(fk.hasGlyphForCodePoint(cp));
+        } catch {
+          return false;
+        }
+      };
+    }
+  } catch {
+    // ignore
+  }
+  return () => true;
+}
+
+interface TextRun {
+  text: string;
+  font: PDFFont;
+}
+
+/**
+ * Splits a text line into contiguous runs where each Unicode codepoint is
+ * rendered with the first embedded font that actually contains its glyph
+ * (Primary -> Preferred Math -> Secondary Math -> Noto Sans), eliminating
+ * `.notdef` tofu boxes on mathematical symbols, Greek letters, and subscripts.
+ */
+function segmentLineByFontCoverage(
+  line: string,
+  primary: EmbeddedFontEntry,
+  fallbacks: ReadonlyArray<EmbeddedFontEntry>,
+): TextRun[] {
+  const runs: TextRun[] = [];
+  const allEntries = [primary, ...fallbacks];
+
+  for (const ch of Array.from(line)) {
+    const cp = ch.codePointAt(0);
+    if (cp === undefined) continue;
+
+    let chosen: EmbeddedFontEntry | null = null;
+    for (const entry of allEntries) {
+      if (entry.hasGlyph(cp)) {
+        chosen = entry;
+        break;
+      }
+    }
+    if (!chosen) {
+      // Last-resort encode check
+      for (const entry of allEntries) {
+        try {
+          entry.pdfFont.encodeText(ch);
+          chosen = entry;
+          break;
+        } catch {
+          // continue
+        }
+      }
+    }
+    if (!chosen) continue;
+
+    const prev = runs[runs.length - 1];
+    if (prev && prev.font === chosen.pdfFont) {
+      prev.text += ch;
+    } else {
+      runs.push({ text: ch, font: chosen.pdfFont });
+    }
+  }
+
+  return runs;
+}
+
+function measureRunsWidth(runs: ReadonlyArray<TextRun>, fontSize: number): number {
+  let total = 0;
+  for (const r of runs) {
+    try {
+      total += r.font.widthOfTextAtSize(r.text, fontSize);
+    } catch {
+      total += r.text.length * fontSize * 0.55;
+    }
+  }
+  return total;
 }
 
 function hexToRgb(hex: string) {
@@ -126,7 +183,8 @@ function dataUrlToUint8Array(dataUrl: string): Uint8Array {
 
 function wrapTextLines(
   text: string,
-  font: PDFFont,
+  primary: EmbeddedFontEntry,
+  fallbacks: ReadonlyArray<EmbeddedFontEntry>,
   fontSize: number,
   maxWidth: number,
 ): string[] {
@@ -143,7 +201,10 @@ function wrapTextLines(
     let current = '';
     for (const token of words) {
       const candidate = current + token;
-      const w = font.widthOfTextAtSize(candidate, fontSize);
+      const w = measureRunsWidth(
+        segmentLineByFontCoverage(candidate, primary, fallbacks),
+        fontSize,
+      );
       if (w > safeMaxWidth && current.trim() !== '') {
         lines.push(current.trimEnd());
         current = token.trimStart();
@@ -297,15 +358,16 @@ function drawTextAnnotation(
   ann: TextAnnotation,
   cropBox: PdfBox,
   rotation: Rotation,
-  embeddedFonts: Map<FontVariantKey, PDFFont>,
+  embeddedFonts: Map<string, EmbeddedFontEntry>,
   strippedIds: Set<string>,
 ) {
   if (ann.originalSpan) {
-    // Only draw a tight fallback mask over the exact original glyph rect if the
-    // Rust content-stream stripper could not remove the operator natively.
     if (!strippedIds.has(ann.id)) {
       const vr = ann.originalSpan.visualRect;
-      const pad = 0.5;
+      const pad =
+        ann.originalSpan.source === 'ocr'
+          ? Math.max(2.0, ann.fontSize * 0.1)
+          : 0.6;
       const maskMapped = uiRectToPdfRect(
         {
           x: vr.x - pad,
@@ -347,86 +409,84 @@ function drawTextAnnotation(
 
   if (ann.text.trim() === '') return;
 
-  const variantKey = resolveFontVariantKey(
-    ann.fontFamily ?? 'sans',
-    ann.bold,
-    ann.italic ?? false,
-  );
-  const fallbackKey = ann.bold ? 'sans-bold' : 'sans-regular';
-  const font =
-    embeddedFonts.get(variantKey) ??
-    embeddedFonts.get(fallbackKey) ??
+  const family = ann.fontFamily ?? 'noto-sans';
+  const def = resolveFontDefinition(family);
+  const primaryRel = resolveFontRelativeFile(family, ann.bold, ann.italic ?? false);
+  const notoFallbackRel = resolveFontRelativeFile('noto-sans', ann.bold, false);
+  const notoMathRel = resolveFontRelativeFile('noto-sans-math', false, false);
+  const stixMathRel = resolveFontRelativeFile('stix-two-math', false, false);
+
+  const primary =
+    embeddedFonts.get(primaryRel) ??
+    embeddedFonts.get(notoFallbackRel) ??
     embeddedFonts.values().next().value;
-  if (!font) return;
+  if (!primary) return;
+
+  const isSerifLike = def.category === 'serif' || def.category === 'math';
+  const fallbackKeys = isSerifLike
+    ? [stixMathRel, notoMathRel, notoFallbackRel]
+    : [notoMathRel, stixMathRel, notoFallbackRel];
+
+  const fallbacks: EmbeddedFontEntry[] = [];
+  for (const fk of fallbackKeys) {
+    const entry = embeddedFonts.get(fk);
+    if (entry && entry !== primary && !fallbacks.includes(entry)) {
+      fallbacks.push(entry);
+    }
+  }
 
   const textRot = ann.textRotation ?? 0;
   const isVertical = textRot === 90 || textRot === 270;
   const boxLocalW = isVertical ? ann.height : ann.width;
   const paddingX = ann.originalSpan ? 0 : 3;
   const paddingY = ann.originalSpan ? 0 : 2;
-  const lineHeight = ann.fontSize * (ann.originalSpan ? 1.12 : 1.25);
+  const lineHeight = ann.fontSize * (ann.lineHeight ?? (ann.originalSpan ? 1.38 : 1.25));
+  const baselineFromTop = ann.baselineOffset ?? (paddingY + ann.fontSize * 0.88);
   const lines =
     ann.originalSpan && !ann.text.includes('\n')
       ? [ann.text]
       : wrapTextLines(
           ann.text,
-          font,
+          primary,
+          fallbacks,
           ann.fontSize,
           Math.max(12, boxLocalW - paddingX * 2),
         );
   const textColor = hexToRgb(ann.color);
-  const safeFallbackFont =
-    embeddedFonts.get(ann.bold ? 'sans-bold' : 'sans-regular') ?? font;
 
   lines.forEach((line, idx) => {
     if (!line) return;
-    let drawFont = font;
-    let safeLine = line;
-    try {
-      drawFont.encodeText(safeLine);
-    } catch {
-      drawFont = safeFallbackFont;
-      try {
-        drawFont.encodeText(safeLine);
-      } catch {
-        safeLine = Array.from(safeLine)
-          .filter((ch) => {
-            try {
-              drawFont.encodeText(ch);
-              return true;
-            } catch {
-              return false;
-            }
-          })
-          .join('');
-      }
-    }
-    if (!safeLine) return;
+    const runs = segmentLineByFontCoverage(line, primary, fallbacks);
+    if (runs.length === 0) return;
 
-    const lv = paddingY + ann.fontSize * 0.88 + idx * lineHeight;
-    const lineWidth = drawFont.widthOfTextAtSize(safeLine, ann.fontSize);
+    const lv = baselineFromTop + idx * lineHeight;
+    const lineWidth = measureRunsWidth(runs, ann.fontSize);
     let lu = paddingX;
     if (ann.align === 'center') {
       lu = Math.max(paddingX, (boxLocalW - lineWidth) / 2);
     } else if (ann.align === 'right') {
       lu = Math.max(paddingX, boxLocalW - paddingX - lineWidth);
     }
-    const pos = uiRotatedTextBaselineToPdf(
-      lu,
-      lv,
-      { x: ann.x, y: ann.y, width: ann.width, height: ann.height },
-      textRot,
-      cropBox,
-      rotation,
-    );
-    page.drawText(safeLine, {
-      x: pos.x,
-      y: pos.y,
-      size: ann.fontSize,
-      font: drawFont,
-      color: textColor,
-      rotate: degrees(pos.rotateDegrees),
-    });
+
+    for (const run of runs) {
+      const pos = uiRotatedTextBaselineToPdf(
+        lu,
+        lv,
+        { x: ann.x, y: ann.y, width: ann.width, height: ann.height },
+        textRot,
+        cropBox,
+        rotation,
+      );
+      page.drawText(run.text, {
+        x: pos.x,
+        y: pos.y,
+        size: ann.fontSize,
+        font: run.font,
+        color: textColor,
+        rotate: degrees(pos.rotateDegrees),
+      });
+      lu += run.font.widthOfTextAtSize(run.text, ann.fontSize);
+    }
   });
 }
 
@@ -474,43 +534,136 @@ export async function exportDocumentToPdf({
   const outDoc = await PDFDocument.create();
   outDoc.registerFontkit(fontkit);
 
-  // Collect only the font variants actually used by text annotations
-  const neededVariants = new Set<FontVariantKey>();
+  // Collect primary fonts used by text annotations
+  const neededFontSpecs = new Map<
+    string,
+    { family: FontFamily; bold: boolean; italic: boolean }
+  >();
+  const textAnnotations: TextAnnotation[] = [];
+
   for (const pageEntry of pages) {
     const anns = annotationsByPage[pageEntry.id] ?? [];
     for (const ann of anns) {
       if (ann.type === 'text' && ann.text.trim() !== '') {
-        neededVariants.add(
-          resolveFontVariantKey(
-            ann.fontFamily ?? 'sans',
-            ann.bold,
-            ann.italic ?? false,
-          ),
-        );
-        neededVariants.add(ann.bold ? 'sans-bold' : 'sans-regular');
+        textAnnotations.push(ann);
+        const fam = ann.fontFamily ?? 'noto-sans';
+        const rel = resolveFontRelativeFile(fam, ann.bold, ann.italic ?? false);
+        if (!neededFontSpecs.has(rel)) {
+          neededFontSpecs.set(rel, {
+            family: fam,
+            bold: ann.bold,
+            italic: ann.italic ?? false,
+          });
+        }
+        const fbRel = resolveFontRelativeFile('noto-sans', ann.bold, false);
+        if (!neededFontSpecs.has(fbRel)) {
+          neededFontSpecs.set(fbRel, {
+            family: 'noto-sans',
+            bold: ann.bold,
+            italic: false,
+          });
+        }
       }
     }
   }
 
-  const embeddedFonts = new Map<FontVariantKey, PDFFont>();
-  for (const key of neededVariants) {
-    let bytes: Uint8Array | undefined;
+  const embeddedFonts = new Map<string, EmbeddedFontEntry>();
+
+  const embedSpec = async (
+    rel: string,
+    spec: { family: FontFamily; bold: boolean; italic: boolean },
+  ) => {
+    if (embeddedFonts.has(rel)) return;
+    let bytes: Uint8Array;
     if (fontBytes) {
-      bytes =
-        fontBytes.variants?.[key] ??
-        (key.includes('bold') ? fontBytes.bold : fontBytes.regular);
+      const legacyKey = resolveFontVariantKey(spec.family, spec.bold, spec.italic);
+      const norm = normalizeFontId(spec.family);
+      if (norm === 'noto-sans' || norm === 'noto-serif' || norm === 'noto-sans-mono') {
+        bytes =
+          fontBytes.variants?.[legacyKey] ??
+          (spec.bold ? fontBytes.bold : fontBytes.regular);
+      } else {
+        bytes = await loadFontBytes(spec.family, spec.bold, spec.italic);
+      }
     } else {
-      bytes = await loadFontVariantBytes(key);
+      bytes = await loadFontBytes(spec.family, spec.bold, spec.italic);
     }
-    embeddedFonts.set(key, await outDoc.embedFont(bytes, { subset: true }));
+    const pdfFont = await outDoc.embedFont(bytes, { subset: true });
+    embeddedFonts.set(rel, {
+      pdfFont,
+      hasGlyph: createGlyphChecker(bytes),
+    });
+  };
+
+  for (const [rel, spec] of neededFontSpecs.entries()) {
+    await embedSpec(rel, spec);
+  }
+
+  // Lazily embed Noto Sans Math & STIX Two Math only if any text annotation has
+  // characters not covered by its primary font
+  let needsMathFallback = false;
+  for (const ann of textAnnotations) {
+    const rel = resolveFontRelativeFile(
+      ann.fontFamily ?? 'noto-sans',
+      ann.bold,
+      ann.italic ?? false,
+    );
+    const entry = embeddedFonts.get(rel);
+    if (!entry) continue;
+    for (const ch of Array.from(ann.text)) {
+      const cp = ch.codePointAt(0);
+      if (cp !== undefined && cp > 32 && !entry.hasGlyph(cp)) {
+        needsMathFallback = true;
+        break;
+      }
+    }
+    if (needsMathFallback) break;
+  }
+
+  if (needsMathFallback) {
+    const notoMathRel = resolveFontRelativeFile('noto-sans-math', false, false);
+    const stixMathRel = resolveFontRelativeFile('stix-two-math', false, false);
+    const notoSansRel = resolveFontRelativeFile('noto-sans', false, false);
+    for (const [rel, fam] of [
+      [notoMathRel, 'noto-sans-math' as FontFamily],
+      [stixMathRel, 'stix-two-math' as FontFamily],
+      [notoSansRel, 'noto-sans' as FontFamily],
+    ] as const) {
+      if (!embeddedFonts.has(rel)) {
+        try {
+          const bytes = await loadFontBytes(fam, false, false);
+          const pdfFont = await outDoc.embedFont(bytes, { subset: true });
+          embeddedFonts.set(rel, {
+            pdfFont,
+            hasGlyph: createGlyphChecker(bytes),
+          });
+        } catch {
+          // ignore if unavailable in synthetic test environment
+        }
+      }
+    }
+  }
+
+  // Count source page usages so duplicated pages don't strip untouched copies
+  const sourcePageUsage = new Map<string, number>();
+  for (const pageEntry of pages) {
+    const key = `${pageEntry.sourceId}:${pageEntry.sourcePageIndex}`;
+    sourcePageUsage.set(key, (sourcePageUsage.get(key) ?? 0) + 1);
   }
 
   // Strip original PDF text operators natively via Rust content-stream editor
   const targetsBySource = new Map<string, TextStripTarget[]>();
   for (const pageEntry of pages) {
+    const usageCount =
+      sourcePageUsage.get(`${pageEntry.sourceId}:${pageEntry.sourcePageIndex}`) ?? 1;
+    if (usageCount > 1) continue;
     const anns = annotationsByPage[pageEntry.id] ?? [];
     for (const ann of anns) {
-      if (ann.type === 'text' && ann.originalSpan) {
+      if (
+        ann.type === 'text' &&
+        ann.originalSpan &&
+        ann.originalSpan.rawOrigins.length > 0
+      ) {
         const list = targetsBySource.get(pageEntry.sourceId) ?? [];
         list.push({
           id: ann.id,
@@ -633,7 +786,6 @@ export async function exportCompressedPdf({
   onProgress,
 }: CompressExportOptions): Promise<Uint8Array> {
   const outDoc = await PDFDocument.create();
-  // Map quality (0.3..0.95) to 96..180 DPI (72pt = 1 inch)
   const targetDpi = Math.round(96 + ((quality - 0.3) / 0.65) * 84);
   const dpiScale = Math.max(1.2, targetDpi / 72);
 

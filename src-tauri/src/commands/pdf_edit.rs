@@ -83,6 +83,7 @@ fn parse_matrix(operands: &[Object]) -> Option<Matrix> {
 struct GraphicsState {
     ctm: Matrix,
     leading: f64,
+    text_render_mode: i32,
 }
 
 impl Default for GraphicsState {
@@ -90,6 +91,7 @@ impl Default for GraphicsState {
         Self {
             ctm: IDENTITY,
             leading: 0.0,
+            text_render_mode: 0,
         }
     }
 }
@@ -110,18 +112,41 @@ fn matches_target(ox: f64, oy: f64, target: &TextStripTarget) -> bool {
         && oy <= target.pdf_rect.y + target.pdf_rect.height + pad
 }
 
+fn get_dict_for_object(doc: &Document, id: ObjectId) -> Option<&lopdf::Dictionary> {
+    match doc.get_object(id).ok()? {
+        Object::Dictionary(d) => Some(d),
+        Object::Stream(s) => Some(&s.dict),
+        _ => None,
+    }
+}
+
+fn find_resources_dict(doc: &Document, owner_id: ObjectId) -> Option<&lopdf::Dictionary> {
+    let mut current = Some(owner_id);
+    let mut depth = 0;
+    while let Some(id) = current {
+        if depth > 16 {
+            break;
+        }
+        depth += 1;
+        let dict = get_dict_for_object(doc, id)?;
+        if let Ok(resources_obj) = dict.get(b"Resources") {
+            return match resources_obj {
+                Object::Reference(ref_id) => doc.get_object(*ref_id).ok()?.as_dict().ok(),
+                Object::Dictionary(d) => Some(d),
+                _ => None,
+            };
+        }
+        current = dict.get(b"Parent").ok().and_then(|o| o.as_reference().ok());
+    }
+    None
+}
+
 fn resolve_form_xobject(
     doc: &Document,
-    page_id: ObjectId,
+    owner_id: ObjectId,
     name: &[u8],
 ) -> Option<(ObjectId, Matrix)> {
-    let page_dict = doc.get_object(page_id).ok()?.as_dict().ok()?;
-    let resources_obj = page_dict.get(b"Resources").ok()?;
-    let resources = match resources_obj {
-        Object::Reference(id) => doc.get_object(*id).ok()?.as_dict().ok()?,
-        Object::Dictionary(d) => d,
-        _ => return None,
-    };
+    let resources = find_resources_dict(doc, owner_id)?;
     let xobjects_obj = resources.get(b"XObject").ok()?;
     let xobjects = match xobjects_obj {
         Object::Reference(id) => doc.get_object(*id).ok()?.as_dict().ok()?,
@@ -156,6 +181,7 @@ fn strip_stream_operations(
     let mut gs = GraphicsState {
         ctm: initial_ctm,
         leading: 0.0,
+        text_render_mode: 0,
     };
     let mut gs_stack: Vec<GraphicsState> = Vec::new();
     let mut tm: Matrix = IDENTITY;
@@ -198,6 +224,12 @@ fn strip_stream_operations(
                 }
                 out_ops.push(op);
             }
+            "Tr" => {
+                if let Some(mode) = op.operands.first().and_then(as_f64) {
+                    gs.text_render_mode = mode as i32;
+                }
+                out_ops.push(op);
+            }
             "Tm" => {
                 if let Some(m) = parse_matrix(&op.operands) {
                     tm = m;
@@ -236,7 +268,12 @@ fn strip_stream_operations(
                 let mut matched_any = false;
                 for target in targets {
                     if matches_target(ox, oy, target) {
-                        stripped_ids.insert(target.id.clone());
+                        // Only mark visually stripped if text is visible (not 3 Tr invisible OCR layer);
+                        // for 3 Tr we still strip the operator so copy-paste stays clean, while letting
+                        // the exporter paint the background mask over the underlying raster image.
+                        if gs.text_render_mode != 3 {
+                            stripped_ids.insert(target.id.clone());
+                        }
                         matched_any = true;
                     }
                 }
@@ -589,5 +626,140 @@ mod tests {
         .expect("strip should succeed");
 
         assert_eq!(result.stripped_ids, vec!["t-form"]);
+    }
+
+    #[test]
+    fn strips_invisible_tr3_text_without_marking_visually_stripped() {
+        let ops = vec![
+            Operation::new("BT", vec![]),
+            Operation::new("Tr", vec![3.into()]),
+            Operation::new("Tf", vec!["F1".into(), 12.into()]),
+            Operation::new("Td", vec![50.into(), 700.into()]),
+            Operation::new("Tj", vec![Object::string_literal("ScannedOCR")]),
+            Operation::new("ET", vec![]),
+        ];
+        let pdf = make_test_pdf(ops, false);
+
+        let result = strip_text_regions_in_memory(
+            &pdf,
+            &[TextStripTarget {
+                id: "t-ocr-layer".into(),
+                page_index: 0,
+                pdf_rect: PdfRect {
+                    x: 48.0,
+                    y: 695.0,
+                    width: 80.0,
+                    height: 15.0,
+                },
+                raw_origins: vec![PdfPoint { x: 50.0, y: 700.0 }],
+                font_size: 12.0,
+            }],
+        )
+        .expect("strip should succeed");
+
+        assert!(result.stripped_ids.is_empty());
+        let remaining = extract_all_tj_strings(&result.bytes);
+        assert!(remaining.is_empty());
+    }
+
+    #[test]
+    fn strips_text_inside_nested_form_xobject() {
+        let mut doc = Document::with_version("1.5");
+        let pages_id = doc.new_object_id();
+        let font_id = doc.add_object(dictionary! {
+            "Type" => "Font",
+            "Subtype" => "Type1",
+            "BaseFont" => "Helvetica",
+        });
+
+        let inner_content = Content {
+            operations: vec![
+                Operation::new("BT", vec![]),
+                Operation::new("Tf", vec!["F1".into(), 12.into()]),
+                Operation::new("Td", vec![10.into(), 20.into()]),
+                Operation::new("Tj", vec![Object::string_literal("NestedTarget")]),
+                Operation::new("ET", vec![]),
+            ],
+        };
+        let inner_form = Stream::new(
+            dictionary! {
+                "Type" => "XObject",
+                "Subtype" => "Form",
+                "BBox" => vec![0.into(), 0.into(), 100.into(), 100.into()],
+                "Matrix" => vec![1.into(), 0.into(), 0.into(), 1.into(), 30.into(), 40.into()],
+                "Resources" => dictionary! { "Font" => dictionary! { "F1" => font_id } },
+            },
+            inner_content.encode().unwrap(),
+        );
+        let inner_id = doc.add_object(inner_form);
+
+        let outer_content = Content {
+            operations: vec![Operation::new("Do", vec!["InnerFm".into()])],
+        };
+        let outer_form = Stream::new(
+            dictionary! {
+                "Type" => "XObject",
+                "Subtype" => "Form",
+                "BBox" => vec![0.into(), 0.into(), 200.into(), 200.into()],
+                "Matrix" => vec![1.into(), 0.into(), 0.into(), 1.into(), 50.into(), 60.into()],
+                "Resources" => dictionary! {
+                    "XObject" => dictionary! { "InnerFm" => inner_id },
+                },
+            },
+            outer_content.encode().unwrap(),
+        );
+        let outer_id = doc.add_object(outer_form);
+
+        let page_content = Content {
+            operations: vec![Operation::new("Do", vec!["OuterFm".into()])],
+        };
+        let content_id =
+            doc.add_object(Stream::new(dictionary! {}, page_content.encode().unwrap()));
+
+        let page_id = doc.add_object(dictionary! {
+            "Type" => "Page",
+            "Parent" => pages_id,
+            "MediaBox" => vec![0.into(), 0.into(), 600.into(), 800.into()],
+            "Resources" => dictionary! {
+                "XObject" => dictionary! { "OuterFm" => outer_id },
+            },
+            "Contents" => content_id,
+        });
+        doc.objects.insert(
+            pages_id,
+            Object::Dictionary(dictionary! {
+                "Type" => "Pages",
+                "Kids" => vec![page_id.into()],
+                "Count" => 1,
+            }),
+        );
+        let catalog_id = doc.add_object(dictionary! {
+            "Type" => "Catalog",
+            "Pages" => pages_id,
+        });
+        doc.trailer.set("Root", catalog_id);
+
+        let mut pdf = Vec::new();
+        doc.save_to(&mut pdf).unwrap();
+
+        // Effective origin: Outer(50,60) + Inner(30,40) + Td(10,20) = (90, 120)
+        let result = strip_text_regions_in_memory(
+            &pdf,
+            &[TextStripTarget {
+                id: "t-nested".into(),
+                page_index: 0,
+                pdf_rect: PdfRect {
+                    x: 88.0,
+                    y: 116.0,
+                    width: 80.0,
+                    height: 15.0,
+                },
+                raw_origins: vec![PdfPoint { x: 90.0, y: 120.0 }],
+                font_size: 12.0,
+            }],
+        )
+        .expect("nested strip should succeed");
+
+        assert_eq!(result.stripped_ids, vec!["t-nested"]);
     }
 }

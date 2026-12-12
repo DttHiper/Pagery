@@ -5,10 +5,13 @@ import { listen } from '@tauri-apps/api/event';
 import { I18nProvider, useI18n } from './i18n';
 import { CompressModal } from './components/CompressModal';
 import { DocumentViewer } from './components/DocumentViewer';
+import type { PageTextStatus } from './components/PageCanvas';
 import { PropertiesPanel } from './components/PropertiesPanel';
 import { SignatureModal } from './components/SignatureModal';
+import { StatusBar } from './components/StatusBar';
 import { ThumbnailSidebar } from './components/ThumbnailSidebar';
 import { ToastBanner, type ToastMessage } from './components/ToastBanner';
+import { ToolRail } from './components/ToolRail';
 import { TopToolbar } from './components/TopToolbar';
 import { UpdateModal, type UpdateProgress } from './components/UpdateModal';
 import { WelcomeScreen } from './components/WelcomeScreen';
@@ -21,10 +24,13 @@ import {
 } from './lib/pdfExporter';
 import {
   PdfLoadError,
+  computeSafeCanvasSize,
   enforceSmoothCanvasContext,
   extractPagesMetadata,
   loadPdfProxy,
+  measureCssFontVerticalMetrics,
 } from './lib/pdfViewer';
+import { getCssFontFamily } from './lib/fontCatalog';
 import {
   type UpdateInfo,
   checkForUpdates,
@@ -54,7 +60,7 @@ import type {
 
 const DEFAULT_TOOL_SETTINGS: ToolDefaults = {
   fontSize: 14,
-  fontFamily: 'sans',
+  fontFamily: 'noto-sans',
   textColor: '#111827',
   textAlign: 'left',
   textBold: false,
@@ -107,8 +113,16 @@ const PageryWorkspace: React.FC = () => {
   const [updateInstallProgress, setUpdateInstallProgress] =
     useState<UpdateProgress | null>(null);
   const [updateInstallError, setUpdateInstallError] = useState<string | null>(null);
+  const [isDragOver, setIsDragOver] = useState(false);
+  const [activePageTextStatus, setActivePageTextStatus] =
+    useState<PageTextStatus | null>(null);
+  const [ocrTrigger, setOcrTrigger] = useState<{
+    pageId: string;
+    nonce: number;
+  } | null>(null);
 
   const toastTimerRef = useRef<number | null>(null);
+  const dragDepthRef = useRef(0);
 
   const showToast = useCallback((kind: 'error' | 'success', text: string) => {
     if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
@@ -126,7 +140,7 @@ const PageryWorkspace: React.FC = () => {
     }
   }, [theme]);
 
-  // Preload bundled local Noto fonts so inline text width calibration uses exact font metrics on first click
+  // Preload core document & math fonts so inline text metrics and OCR math templates are ready immediately
   useEffect(() => {
     if (typeof document === 'undefined' || !('fonts' in document)) return;
     const specs = [
@@ -138,6 +152,10 @@ const PageryWorkspace: React.FC = () => {
       'italic 400 12px "Noto Serif"',
       '400 12px "Noto Sans Mono"',
       '700 12px "Noto Sans Mono"',
+      '400 16px "Noto Sans Math"',
+      '400 16px "STIX Two Math"',
+      '400 12px "Inter"',
+      '400 14px "JetBrains Mono"',
     ];
     Promise.all(specs.map((s) => document.fonts.load(s))).catch(() => {});
   }, []);
@@ -297,13 +315,22 @@ const PageryWorkspace: React.FC = () => {
     }
   }, [loadBytesIntoDocument, showToast, t]);
 
-  // Tauri native drag-and-drop file opening
+  // Tauri native drag-and-drop file opening + live hover feedback
   useEffect(() => {
     if (!isTauriEnv()) return;
     let unlisten: (() => void) | undefined;
     getCurrentWebview()
       .onDragDropEvent(async (event) => {
+        if (event.payload.type === 'enter' || event.payload.type === 'over') {
+          setIsDragOver(true);
+          return;
+        }
+        if (event.payload.type === 'leave') {
+          setIsDragOver(false);
+          return;
+        }
         if (event.payload.type !== 'drop') return;
+        setIsDragOver(false);
         const firstPdf = event.payload.paths.find((p) =>
           p.toLowerCase().endsWith('.pdf'),
         );
@@ -328,8 +355,26 @@ const PageryWorkspace: React.FC = () => {
   }, [loadBytesIntoDocument, showToast, t]);
 
   // Browser HTML5 drag-and-drop fallback
+  const handleBrowserDragEnter = (e: React.DragEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    dragDepthRef.current += 1;
+    if (e.dataTransfer.types.includes('Files')) {
+      setIsDragOver(true);
+    }
+  };
+
+  const handleBrowserDragLeave = (e: React.DragEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    dragDepthRef.current = Math.max(0, dragDepthRef.current - 1);
+    if (dragDepthRef.current === 0) {
+      setIsDragOver(false);
+    }
+  };
+
   const handleBrowserDrop = async (e: React.DragEvent<HTMLDivElement>) => {
     e.preventDefault();
+    dragDepthRef.current = 0;
+    setIsDragOver(false);
     const file = e.dataTransfer.files?.[0];
     if (!file || !file.name.toLowerCase().endsWith('.pdf')) return;
     const bytes = new Uint8Array(await file.arrayBuffer());
@@ -410,7 +455,17 @@ const PageryWorkspace: React.FC = () => {
             const effRot = normalizeRotation(
               entry.originalRotation + entry.extraRotation,
             );
-            const viewport = pdfPage.getViewport({ scale: dpiScale, rotation: effRot });
+            const baseViewport = pdfPage.getViewport({ scale: 1, rotation: effRot });
+            const safe = computeSafeCanvasSize(
+              baseViewport.width,
+              baseViewport.height,
+              dpiScale,
+            );
+            const effectiveScale = safe.width / Math.max(1, baseViewport.width);
+            const viewport = pdfPage.getViewport({
+              scale: effectiveScale,
+              rotation: effRot,
+            });
             const canvas = document.createElement('canvas');
             canvas.width = Math.max(1, Math.floor(viewport.width));
             canvas.height = Math.max(1, Math.floor(viewport.height));
@@ -422,8 +477,9 @@ const PageryWorkspace: React.FC = () => {
             // Bake annotations onto the rasterized page
             const anns = docState.present.annotationsByPage[entry.id] ?? [];
             ctx.save();
-            ctx.scale(dpiScale, dpiScale);
+            ctx.scale(effectiveScale, effectiveScale);
             for (const ann of anns) {
+              ctx.globalAlpha = 1;
               if (ann.type === 'highlight' || ann.type === 'rect' || ann.type === 'whiteout') {
                 ctx.globalAlpha = ann.opacity;
                 if (ann.fillColor !== 'transparent') {
@@ -481,8 +537,17 @@ const PageryWorkspace: React.FC = () => {
                 ctx.globalAlpha = 1;
                 if (ann.originalSpan) {
                   const vr = ann.originalSpan.visualRect;
+                  const pad =
+                    ann.originalSpan.source === 'ocr'
+                      ? Math.max(1.5, ann.fontSize * 0.08)
+                      : 0.5;
                   ctx.fillStyle = ann.originalSpan.maskColor;
-                  ctx.fillRect(vr.x - 0.5, vr.y - 0.5, vr.width + 1, vr.height + 1);
+                  ctx.fillRect(
+                    vr.x - pad,
+                    vr.y - pad,
+                    vr.width + pad * 2,
+                    vr.height + pad * 2,
+                  );
                 }
                 if (ann.backgroundColor && ann.backgroundColor !== 'transparent') {
                   ctx.fillStyle = ann.backgroundColor;
@@ -493,14 +558,12 @@ const PageryWorkspace: React.FC = () => {
                   const isVertical = textRot === 90 || textRot === 270;
                   const localW = isVertical ? ann.height : ann.width;
                   const localH = isVertical ? ann.width : ann.height;
-                  const fam =
-                    ann.fontFamily === 'serif'
-                      ? '"Noto Serif", Georgia, serif'
-                      : ann.fontFamily === 'mono'
-                        ? '"Noto Sans Mono", monospace'
-                        : '"Noto Sans", sans-serif';
-                  const padX = ann.originalSpan ? 1 : 3;
-                  const padY = ann.originalSpan ? 1 : 2;
+                  const fam = getCssFontFamily(ann.fontFamily ?? 'noto-sans');
+                  const padX = ann.originalSpan ? 0 : 3;
+                  const padY = ann.originalSpan ? 0 : 2;
+                  const lineH =
+                    ann.fontSize * (ann.lineHeight ?? (ann.originalSpan ? 1.38 : 1.25));
+                  const baseY = ann.baselineOffset ?? padY + ann.fontSize * 0.88;
                   ctx.save();
                   ctx.translate(ann.x + ann.width / 2, ann.y + ann.height / 2);
                   ctx.rotate((textRot * Math.PI) / 180);
@@ -519,7 +582,7 @@ const PageryWorkspace: React.FC = () => {
                     ctx.fillText(
                       line,
                       lx,
-                      padY + ann.fontSize * 0.88 + idx * ann.fontSize * 1.25,
+                      baseY + idx * lineH,
                       Math.max(12, localW - padX * 2),
                     );
                   });
@@ -587,6 +650,9 @@ const PageryWorkspace: React.FC = () => {
   // Global keyboard shortcuts
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      if (signatureModalOpen || compressModalOpen || availableUpdate !== null) {
+        return;
+      }
       const target = e.target as HTMLElement | null;
       const isTyping =
         target &&
@@ -608,6 +674,11 @@ const PageryWorkspace: React.FC = () => {
       if (mod && e.key.toLowerCase() === 'z' && !isTyping) {
         e.preventDefault();
         dispatch({ type: e.shiftKey ? 'REDO' : 'UNDO' });
+        return;
+      }
+      if (mod && e.key.toLowerCase() === 'y' && !isTyping) {
+        e.preventDefault();
+        dispatch({ type: 'REDO' });
         return;
       }
       if (mod && (e.key === '=' || e.key === '+') && !isTyping) {
@@ -675,11 +746,14 @@ const PageryWorkspace: React.FC = () => {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [
     activeSignature,
+    availableUpdate,
+    compressModalOpen,
     docState.present.pages.length,
     handleOpenPdf,
     handleSave,
     selectedAnnotation,
     shapeVariant,
+    signatureModalOpen,
   ]);
 
   const handleChangeZoom = useCallback((next: number, mode?: ZoomMode) => {
@@ -687,37 +761,41 @@ const PageryWorkspace: React.FC = () => {
     if (mode) setZoomMode(mode);
   }, []);
 
+  const handleStepPage = useCallback(
+    (delta: -1 | 1) => {
+      const pages = docState.present.pages;
+      if (pages.length === 0) return;
+      const currentIdx = Math.max(
+        0,
+        pages.findIndex((p) => p.id === docState.activePageId),
+      );
+      const nextIdx = Math.max(0, Math.min(pages.length - 1, currentIdx + delta));
+      const target = pages[nextIdx];
+      if (!target) return;
+      dispatch({ type: 'SET_ACTIVE_PAGE', pageId: target.id });
+      setScrollTrigger({ pageId: target.id, nonce: Date.now() });
+    },
+    [docState.activePageId, docState.present.pages],
+  );
+
   const hasDocument = docState.present.pages.length > 0;
 
   return (
     <div
+      onDragEnter={handleBrowserDragEnter}
+      onDragLeave={handleBrowserDragLeave}
       onDragOver={(e) => e.preventDefault()}
       onDrop={handleBrowserDrop}
-      className="flex h-screen flex-col overflow-hidden bg-zinc-100 text-zinc-900 dark:bg-zinc-950 dark:text-zinc-100"
+      className="flex h-screen flex-col overflow-hidden bg-[var(--pg-canvas)] text-[var(--pg-text-primary)]"
     >
       <TopToolbar
         hasDocument={hasDocument}
         fileName={docState.fileName}
         isDirty={docState.isDirty}
-        activeTool={activeTool}
-        shapeVariant={shapeVariant}
         canUndo={docState.past.length > 0}
         canRedo={docState.future.length > 0}
-        zoom={zoom}
-        currentPage={currentPageNumber}
-        totalPages={docState.present.pages.length}
         sidebarOpen={sidebarOpen}
         theme={theme}
-        onSelectTool={(tool) => {
-          setActiveTool(tool);
-          if (tool === 'signature' && !activeSignature) {
-            setSignatureModalOpen(true);
-          }
-        }}
-        onSelectShapeVariant={(v) => {
-          setShapeVariant(v);
-          setActiveTool(v);
-        }}
         onOpen={handleOpenPdf}
         onMerge={handleMergePdf}
         onSave={() => handleSave(false)}
@@ -725,25 +803,31 @@ const PageryWorkspace: React.FC = () => {
         onOpenCompress={() => setCompressModalOpen(true)}
         onUndo={() => dispatch({ type: 'UNDO' })}
         onRedo={() => dispatch({ type: 'REDO' })}
-        onZoomIn={() => {
-          setZoomMode('custom');
-          setZoom((z) => computeStepZoom(z, 'in'));
-        }}
-        onZoomOut={() => {
-          setZoomMode('custom');
-          setZoom((z) => computeStepZoom(z, 'out'));
-        }}
-        onFitWidth={() => setZoomMode('fitWidth')}
-        onFitPage={() => setZoomMode('fitPage')}
         onToggleSidebar={() => setSidebarOpen((o) => !o)}
         onToggleTheme={() => setTheme((m) => (m === 'dark' ? 'light' : 'dark'))}
       />
 
       {!hasDocument ? (
-        <WelcomeScreen onOpenPdf={handleOpenPdf} />
+        <WelcomeScreen onOpenPdf={handleOpenPdf} isDragOver={isDragOver} />
       ) : (
-        <div className="flex min-h-0 flex-1 overflow-hidden">
-          {sidebarOpen && (
+        <>
+          <div className="flex min-h-0 flex-1 overflow-hidden">
+            <ToolRail
+              activeTool={activeTool}
+              shapeVariant={shapeVariant}
+              onSelectTool={(tool) => {
+                setActiveTool(tool);
+                if (tool === 'signature' && !activeSignature) {
+                  setSignatureModalOpen(true);
+                }
+              }}
+              onSelectShapeVariant={(v) => {
+                setShapeVariant(v);
+                setActiveTool(v);
+              }}
+            />
+
+            {sidebarOpen && (
             <ThumbnailSidebar
               pages={docState.present.pages}
               proxies={proxies}
@@ -789,6 +873,8 @@ const PageryWorkspace: React.FC = () => {
             defaults={toolDefaults}
             activeSignature={activeSignature}
             scrollToPageTrigger={scrollTrigger}
+            ocrTrigger={ocrTrigger}
+            onActivePageTextStatus={setActivePageTextStatus}
             onChangeZoom={handleChangeZoom}
             onActivePageVisible={(pageId) =>
               dispatch({ type: 'SET_ACTIVE_PAGE', pageId })
@@ -823,17 +909,82 @@ const PageryWorkspace: React.FC = () => {
             shapeVariant={shapeVariant}
             selectedAnnotation={selectedAnnotation}
             defaults={toolDefaults}
+            activePageTextStatus={activePageTextStatus}
+            onScanActivePageOcr={() => {
+              const targetPageId =
+                docState.activePageId ?? docState.present.pages[0]?.id;
+              if (!targetPageId) return;
+              setOcrTrigger({ pageId: targetPageId, nonce: Date.now() });
+            }}
             onChangeDefaults={(patch) =>
               setToolDefaults((prev) => ({ ...prev, ...patch }))
             }
             onUpdateSelected={(patch) => {
               if (!selectedAnnotation) return;
+              let nextPatch: Partial<Annotation> = patch;
+              if (selectedAnnotation.type === 'text' && selectedAnnotation.originalSpan) {
+                const tp = patch as Partial<import('./types/pdf').TextAnnotation>;
+                if (
+                  tp.fontFamily !== undefined ||
+                  tp.fontSize !== undefined ||
+                  tp.bold !== undefined ||
+                  tp.italic !== undefined
+                ) {
+                  const nextFam = tp.fontFamily ?? selectedAnnotation.fontFamily ?? 'noto-sans';
+                  const nextSize = tp.fontSize ?? selectedAnnotation.fontSize;
+                  const nextBold = tp.bold ?? selectedAnnotation.bold;
+                  const nextItalic = tp.italic ?? selectedAnnotation.italic ?? false;
+                  const nextMetrics = measureCssFontVerticalMetrics(
+                    nextFam,
+                    nextSize,
+                    nextBold,
+                    nextItalic,
+                  );
+                  const prevBase =
+                    selectedAnnotation.baselineOffset ?? selectedAnnotation.fontSize * 0.94;
+                  const deltaBase = nextMetrics.cssBaselineFromTop - prevBase;
+                  const rot = selectedAnnotation.textRotation ?? 0;
+                  const extra: Partial<import('./types/pdf').TextAnnotation> = {
+                    baselineOffset: nextMetrics.cssBaselineFromTop,
+                    lineHeight: nextMetrics.lineHeightRatio,
+                  };
+                  if (rot === 0) {
+                    extra.y = selectedAnnotation.y - deltaBase;
+                    extra.height = Math.max(
+                      selectedAnnotation.height,
+                      Math.ceil(nextSize * nextMetrics.lineHeightRatio),
+                    );
+                  } else if (rot === 180) {
+                    extra.y = selectedAnnotation.y + deltaBase;
+                  } else if (rot === 90) {
+                    extra.x = selectedAnnotation.x + deltaBase;
+                  } else if (rot === 270) {
+                    extra.x = selectedAnnotation.x - deltaBase;
+                  }
+                  nextPatch = { ...patch, ...extra };
+                }
+              }
               dispatch({
                 type: 'UPDATE_ANNOTATION',
                 pageId: selectedAnnotation.pageId,
                 annotationId: selectedAnnotation.id,
-                patch,
+                patch: nextPatch,
               });
+            }}
+            onInsertMathSymbol={(symbol) => {
+              const evt = new CustomEvent('pagery:insert-math-symbol', {
+                detail: { symbol },
+                cancelable: true,
+              });
+              const notPrevented = window.dispatchEvent(evt);
+              if (notPrevented && selectedAnnotation?.type === 'text') {
+                dispatch({
+                  type: 'UPDATE_ANNOTATION',
+                  pageId: selectedAnnotation.pageId,
+                  annotationId: selectedAnnotation.id,
+                  patch: { text: `${selectedAnnotation.text}${symbol}` },
+                });
+              }
             }}
             onDeleteSelected={() => {
               if (!selectedAnnotation) return;
@@ -849,7 +1000,32 @@ const PageryWorkspace: React.FC = () => {
             }}
             onOpenSignatureModal={() => setSignatureModalOpen(true)}
           />
-        </div>
+          </div>
+
+          <StatusBar
+            activeTool={activeTool}
+            currentPage={currentPageNumber}
+            totalPages={docState.present.pages.length}
+            zoom={zoom}
+            zoomMode={zoomMode}
+            onPrevPage={() => handleStepPage(-1)}
+            onNextPage={() => handleStepPage(1)}
+            onZoomOut={() => {
+              setZoomMode('custom');
+              setZoom((z) => computeStepZoom(z, 'out'));
+            }}
+            onZoomIn={() => {
+              setZoomMode('custom');
+              setZoom((z) => computeStepZoom(z, 'in'));
+            }}
+            onResetZoom={() => {
+              setZoomMode('custom');
+              setZoom(1);
+            }}
+            onFitWidth={() => setZoomMode('fitWidth')}
+            onFitPage={() => setZoomMode('fitPage')}
+          />
+        </>
       )}
 
       <SignatureModal

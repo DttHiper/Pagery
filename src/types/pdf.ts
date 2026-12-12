@@ -35,7 +35,77 @@ export type ToolType =
   | 'signature';
 
 export type TextAlign = 'left' | 'center' | 'right';
-export type FontFamily = 'sans' | 'serif' | 'mono';
+export type FontCategory =
+  | 'sans'
+  | 'serif'
+  | 'math'
+  | 'mono'
+  | 'display'
+  | 'handwriting';
+
+export type CatalogFontId =
+  | 'noto-sans'
+  | 'inter'
+  | 'roboto'
+  | 'open-sans'
+  | 'dm-sans'
+  | 'plus-jakarta-sans'
+  | 'montserrat'
+  | 'poppins'
+  | 'lato'
+  | 'ibm-plex-sans'
+  | 'noto-serif'
+  | 'merriweather'
+  | 'lora'
+  | 'pt-serif'
+  | 'libre-baskerville'
+  | 'eb-garamond'
+  | 'crimson-pro'
+  | 'source-serif-4'
+  | 'spectral'
+  | 'bitter'
+  | 'noto-sans-math'
+  | 'stix-two-math'
+  | 'stix-two-text'
+  | 'cormorant-garamond'
+  | 'newsreader'
+  | 'literata'
+  | 'vollkorn'
+  | 'alegreya'
+  | 'cardo'
+  | 'old-standard-tt'
+  | 'noto-sans-mono'
+  | 'jetbrains-mono'
+  | 'fira-code'
+  | 'source-code-pro'
+  | 'ibm-plex-mono'
+  | 'roboto-mono'
+  | 'space-mono'
+  | 'inconsolata'
+  | 'ubuntu-mono'
+  | 'courier-prime'
+  | 'playfair-display'
+  | 'oswald'
+  | 'raleway'
+  | 'space-grotesk'
+  | 'outfit'
+  | 'manrope'
+  | 'cinzel'
+  | 'bebas-neue'
+  | 'archivo'
+  | 'fraunces'
+  | 'caveat'
+  | 'dancing-script'
+  | 'great-vibes'
+  | 'pacifico'
+  | 'patrick-hand'
+  | 'kalam'
+  | 'courgette'
+  | 'sacramento'
+  | 'marck-script'
+  | 'amatic-sc';
+
+export type FontFamily = 'sans' | 'serif' | 'mono' | CatalogFontId;
 
 export interface OriginalPdfTextSpan {
   pdfRect: PdfBox;
@@ -43,6 +113,8 @@ export interface OriginalPdfTextSpan {
   rawOrigins: Array<{ x: number; y: number }>;
   maskColor: string;
   originalText: string;
+  source?: 'pdf' | 'ocr';
+  matchedFontId?: FontFamily;
 }
 
 export interface BaseAnnotation {
@@ -66,6 +138,8 @@ export interface TextAnnotation extends BaseAnnotation {
   italic?: boolean;
   backgroundColor?: string;
   textRotation?: Rotation;
+  baselineOffset?: number;
+  lineHeight?: number;
   originalSpan?: OriginalPdfTextSpan;
 }
 
@@ -166,6 +240,9 @@ export interface TextSpanBox {
   italic: boolean;
   pdfRect: PdfBox;
   rawOrigins: Array<{ x: number; y: number }>;
+  source?: 'pdf' | 'ocr';
+  baselineOffset?: number;
+  matchedFontId?: FontFamily;
 }
 
 export type ShapeVariant = 'rect' | 'line' | 'arrow' | 'whiteout';

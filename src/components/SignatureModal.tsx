@@ -1,8 +1,9 @@
-import React, { useRef, useState } from 'react';
-import { Check, Eraser, ImagePlus, Trash2, X } from 'lucide-react';
+import React, { useEffect, useRef, useState } from 'react';
+import { Check, Eraser, ImagePlus, PenLine, Trash2 } from 'lucide-react';
 import { useI18n } from '../i18n';
 import { openPngDialog } from '../lib/platform';
 import type { SavedSignature } from '../types/pdf';
+import { ModalDialog } from './ModalDialog';
 
 interface SignatureModalProps {
   isOpen: boolean;
@@ -31,7 +32,21 @@ export const SignatureModal: React.FC<SignatureModalProps> = ({
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const drawingRef = useRef(false);
 
-  if (!isOpen) return null;
+  // Reset transient drawing/upload state whenever modal closes or switches tabs
+  useEffect(() => {
+    if (!isOpen) {
+      drawingRef.current = false;
+      setHasStroke(false);
+      setName('');
+      setUploadedUrl(null);
+      setTab('draw');
+    }
+  }, [isOpen]);
+
+  useEffect(() => {
+    drawingRef.current = false;
+    setHasStroke(false);
+  }, [tab]);
 
   const getCanvasPoint = (e: React.PointerEvent<HTMLCanvasElement>) => {
     const canvas = canvasRef.current!;
@@ -123,51 +138,50 @@ export const SignatureModal: React.FC<SignatureModalProps> = ({
   const activeDataUrl = tab === 'draw' ? (hasStroke ? 'ready' : null) : uploadedUrl;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-xs">
-      <div className="w-full max-w-2xl rounded-2xl border border-zinc-200 bg-white shadow-2xl dark:border-zinc-800 dark:bg-zinc-900">
-        <div className="flex items-center justify-between border-b border-zinc-200 px-5 py-3.5 dark:border-zinc-800">
-          <h2 className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">
-            {t('signatureModal.title')}
-          </h2>
-          <button
-            type="button"
-            onClick={onClose}
-            className="rounded-md p-1 text-zinc-500 hover:bg-zinc-100 dark:hover:bg-zinc-800"
-          >
-            <X className="h-4 w-4" />
-          </button>
-        </div>
+    <ModalDialog
+      isOpen={isOpen}
+      title={t('signatureModal.title')}
+      icon={<PenLine className="h-4 w-4" strokeWidth={1.5} />}
+      maxWidthClass="max-w-2xl"
+      onClose={onClose}
+    >
+      <div className="grid gap-6 p-6 md:grid-cols-5">
+        {/* Left: Draw or Import */}
+        <div className="space-y-4 md:col-span-3">
+          <div className="grid grid-cols-2 gap-1 rounded-[10px] border border-[var(--pg-border)] bg-[var(--pg-raised)] p-1">
+            <button
+              type="button"
+              onClick={() => setTab('draw')}
+              aria-pressed={tab === 'draw'}
+              className={`h-8 rounded-[6px] text-[12px] font-medium transition-[background-color,color] duration-150 ${
+                tab === 'draw'
+                  ? 'bg-[var(--pg-surface)] text-[var(--pg-text-primary)]'
+                  : 'text-[var(--pg-text-muted)] hover:text-[var(--pg-text-primary)]'
+              }`}
+            >
+              {t('signatureModal.drawTab')}
+            </button>
+            <button
+              type="button"
+              onClick={() => setTab('upload')}
+              aria-pressed={tab === 'upload'}
+              className={`h-8 rounded-[6px] text-[12px] font-medium transition-[background-color,color] duration-150 ${
+                tab === 'upload'
+                  ? 'bg-[var(--pg-surface)] text-[var(--pg-text-primary)]'
+                  : 'text-[var(--pg-text-muted)] hover:text-[var(--pg-text-primary)]'
+              }`}
+            >
+              {t('signatureModal.uploadTab')}
+            </button>
+          </div>
 
-        <div className="grid gap-5 p-5 md:grid-cols-5">
-          {/* Left: Draw or Import */}
-          <div className="space-y-3 md:col-span-3">
-            <div className="flex gap-1 rounded-lg bg-zinc-100 p-1 dark:bg-zinc-800">
-              <button
-                type="button"
-                onClick={() => setTab('draw')}
-                className={`flex-1 rounded-md py-1.5 text-xs font-medium transition ${
-                  tab === 'draw'
-                    ? 'bg-white text-zinc-900 shadow-xs dark:bg-zinc-900 dark:text-zinc-100'
-                    : 'text-zinc-500 dark:text-zinc-400'
-                }`}
-              >
-                {t('signatureModal.drawTab')}
-              </button>
-              <button
-                type="button"
-                onClick={() => setTab('upload')}
-                className={`flex-1 rounded-md py-1.5 text-xs font-medium transition ${
-                  tab === 'upload'
-                    ? 'bg-white text-zinc-900 shadow-xs dark:bg-zinc-900 dark:text-zinc-100'
-                    : 'text-zinc-500 dark:text-zinc-400'
-                }`}
-              >
-                {t('signatureModal.uploadTab')}
-              </button>
-            </div>
-
-            {tab === 'draw' ? (
-              <div>
+          {tab === 'draw' ? (
+            <div>
+              <div className="relative overflow-hidden rounded-xl border border-[var(--pg-border-strong)] bg-[#fdfcfa]">
+                <div
+                  aria-hidden="true"
+                  className="pointer-events-none absolute right-6 bottom-9 left-6 border-b border-dashed border-[#d6d2c8]"
+                />
                 <canvas
                   ref={canvasRef}
                   width={560}
@@ -176,138 +190,139 @@ export const SignatureModal: React.FC<SignatureModalProps> = ({
                   onPointerMove={handlePointerMove}
                   onPointerUp={handlePointerUp}
                   onPointerLeave={handlePointerUp}
-                  className="h-44 w-full cursor-crosshair rounded-xl border border-zinc-300 bg-white touch-none dark:border-zinc-700"
+                  className="relative block h-44 w-full cursor-crosshair bg-transparent touch-none"
                 />
-                <div className="mt-1.5 flex items-center justify-between">
-                  <span className="text-[11px] text-zinc-500 dark:text-zinc-400">
-                    {t('signatureModal.drawHint')}
-                  </span>
-                  <button
-                    type="button"
-                    onClick={clearCanvas}
-                    className="inline-flex items-center gap-1 rounded px-2 py-1 text-xs text-zinc-600 hover:bg-zinc-100 dark:text-zinc-300 dark:hover:bg-zinc-800"
-                  >
-                    <Eraser className="h-3 w-3" />
-                    <span>{t('signatureModal.clear')}</span>
-                  </button>
-                </div>
               </div>
-            ) : (
-              <div className="flex h-48 flex-col items-center justify-center gap-3 rounded-xl border border-dashed border-zinc-300 bg-zinc-50 p-4 text-center dark:border-zinc-700 dark:bg-zinc-950/60">
-                {uploadedUrl ? (
-                  <img
-                    src={uploadedUrl}
-                    alt="Signature preview"
-                    className="max-h-28 max-w-full rounded bg-white p-2 object-contain"
-                  />
-                ) : (
-                  <p className="text-xs text-zinc-500 dark:text-zinc-400">
-                    {t('signatureModal.uploadPrompt')}
-                  </p>
-                )}
+              <div className="mt-2 flex items-center justify-between">
+                <span className="text-[12px] text-[var(--pg-text-muted)]">
+                  {t('signatureModal.drawHint')}
+                </span>
                 <button
                   type="button"
-                  onClick={handleImportPng}
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-300 bg-white px-3 py-1.5 text-xs font-medium text-zinc-800 hover:bg-zinc-50 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-100"
+                  onClick={clearCanvas}
+                  className="inline-flex h-7 items-center gap-1.5 rounded-md px-2 text-[12px] text-[var(--pg-text-secondary)] transition-[background-color,color] duration-150 hover:bg-[var(--pg-raised)] hover:text-[var(--pg-text-primary)]"
                 >
-                  <ImagePlus className="h-3.5 w-3.5" />
-                  <span>{t('signatureModal.uploadButton')}</span>
+                  <Eraser className="h-3.5 w-3.5" strokeWidth={1.5} />
+                  <span>{t('signatureModal.clear')}</span>
                 </button>
               </div>
-            )}
-
-            <div>
-              <label className="mb-1 block text-xs font-medium text-zinc-600 dark:text-zinc-400">
-                {t('signatureModal.nameLabel')}
-              </label>
-              <input
-                type="text"
-                value={name}
-                onChange={(e) => setName(e.target.value)}
-                placeholder={t('signatureModal.namePlaceholder')}
-                className="w-full rounded-lg border border-zinc-300 bg-white px-3 py-1.5 text-xs text-zinc-900 outline-none focus:border-indigo-500 dark:border-zinc-700 dark:bg-zinc-950 dark:text-zinc-100"
-              />
             </div>
-
-            <div className="flex items-center justify-end gap-2 pt-1">
+          ) : (
+            <div className="flex h-48 flex-col items-center justify-center gap-3 rounded-xl border border-dashed border-[var(--pg-border-strong)] bg-[var(--pg-raised)]/50 p-4 text-center">
+              {uploadedUrl ? (
+                <img
+                  src={uploadedUrl}
+                  alt="Signature preview"
+                  className="max-h-28 max-w-full rounded-lg bg-[#fdfcfa] object-contain p-2"
+                />
+              ) : (
+                <p className="max-w-[240px] text-[12px] leading-relaxed text-[var(--pg-text-secondary)]">
+                  {t('signatureModal.uploadPrompt')}
+                </p>
+              )}
               <button
                 type="button"
-                disabled={!activeDataUrl}
-                onClick={() => {
-                  const url = getTrimmedDataUrl();
-                  if (url) onUseOnce(url);
-                }}
-                className="rounded-lg border border-zinc-300 px-3 py-1.5 text-xs font-medium text-zinc-700 hover:bg-zinc-100 disabled:opacity-40 dark:border-zinc-700 dark:text-zinc-300 dark:hover:bg-zinc-800"
+                onClick={handleImportPng}
+                className="inline-flex h-9 items-center gap-2 rounded-lg border border-[var(--pg-border-strong)] bg-[var(--pg-surface)] px-3.5 text-[13px] font-medium text-[var(--pg-text-primary)] transition-[background-color,transform] duration-150 hover:bg-[var(--pg-raised)] active:scale-[0.98]"
               >
-                {t('signatureModal.useOnce')}
-              </button>
-              <button
-                type="button"
-                disabled={!activeDataUrl}
-                onClick={() => {
-                  const url = getTrimmedDataUrl();
-                  if (url) {
-                    onSaveAndUse(name.trim() || t('signatureModal.defaultName'), url);
-                  }
-                }}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-indigo-500 disabled:opacity-40"
-              >
-                <Check className="h-3.5 w-3.5" />
-                <span>{t('signatureModal.saveAndUse')}</span>
+                <ImagePlus className="h-4 w-4" strokeWidth={1.5} />
+                <span>{t('signatureModal.uploadButton')}</span>
               </button>
             </div>
+          )}
+
+          <div>
+            <label className="mb-1.5 block text-[12px] text-[var(--pg-text-muted)]">
+              {t('signatureModal.nameLabel')}
+            </label>
+            <input
+              type="text"
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              placeholder={t('signatureModal.namePlaceholder')}
+              className="h-9 w-full rounded-lg border border-[var(--pg-border-strong)] bg-[var(--pg-raised)] px-3 text-[13px] text-[var(--pg-text-primary)] placeholder:text-[var(--pg-text-muted)]"
+            />
           </div>
 
-          {/* Right: Saved Signatures */}
-          <div className="flex flex-col border-t border-zinc-200 pt-4 md:col-span-2 md:border-t-0 md:border-l md:pt-0 md:pl-5 dark:border-zinc-800">
-            <h3 className="mb-2.5 text-xs font-semibold uppercase tracking-wider text-zinc-500 dark:text-zinc-400">
-              {t('signatureModal.savedTitle')}
-            </h3>
-            <div className="flex-1 space-y-2 overflow-y-auto max-h-72">
-              {savedSignatures.length === 0 ? (
-                <p className="text-xs text-zinc-500 dark:text-zinc-400">
-                  {t('signatureModal.emptySaved')}
-                </p>
-              ) : (
-                savedSignatures.map((sig) => (
-                  <div
-                    key={sig.id}
-                    className="rounded-lg border border-zinc-200 bg-zinc-50 p-2 dark:border-zinc-800 dark:bg-zinc-950"
-                  >
-                    <div className="mb-1.5 flex items-center justify-between">
-                      <span className="truncate text-xs font-medium text-zinc-800 dark:text-zinc-200">
-                        {sig.name}
-                      </span>
-                      <div className="flex items-center gap-1">
-                        <button
-                          type="button"
-                          onClick={() => onSelectSaved(sig)}
-                          className="rounded bg-indigo-600 px-2 py-0.5 text-[11px] font-medium text-white hover:bg-indigo-500"
-                        >
-                          {t('signatureModal.useSaved')}
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => onDeleteSaved(sig.id)}
-                          title={t('signatureModal.deleteSaved')}
-                          className="rounded p-1 text-rose-500 hover:bg-rose-500/10"
-                        >
-                          <Trash2 className="h-3 w-3" />
-                        </button>
-                      </div>
+          <div className="flex items-center justify-end gap-2 pt-1">
+            <button
+              type="button"
+              disabled={!activeDataUrl}
+              onClick={() => {
+                const url = getTrimmedDataUrl();
+                if (url) onUseOnce(url);
+              }}
+              className="inline-flex h-9 items-center justify-center rounded-lg border border-[var(--pg-border-strong)] bg-[var(--pg-raised)] px-3.5 text-[13px] font-medium text-[var(--pg-text-primary)] transition-[background-color,transform] duration-150 hover:bg-[var(--pg-hover)] active:scale-[0.98] disabled:opacity-40"
+            >
+              {t('signatureModal.useOnce')}
+            </button>
+            <button
+              type="button"
+              disabled={!activeDataUrl}
+              onClick={() => {
+                const url = getTrimmedDataUrl();
+                if (url) {
+                  onSaveAndUse(name.trim() || t('signatureModal.defaultName'), url);
+                }
+              }}
+              className="inline-flex h-9 items-center justify-center gap-1.5 rounded-lg bg-[var(--pg-btn-primary-bg)] px-4 text-[13px] font-medium text-[var(--pg-btn-primary-fg)] transition-[background-color,transform] duration-150 hover:bg-[var(--pg-btn-primary-hover)] active:scale-[0.98] disabled:opacity-40"
+            >
+              <Check className="h-4 w-4" strokeWidth={1.5} />
+              <span>{t('signatureModal.saveAndUse')}</span>
+            </button>
+          </div>
+        </div>
+
+        {/* Right: Saved Signatures */}
+        <div className="flex flex-col border-t border-[var(--pg-border)] pt-5 md:col-span-2 md:border-t-0 md:border-l md:pt-0 md:pl-6">
+          <h2 className="mb-3 text-[13px] font-medium text-[var(--pg-text-secondary)]">
+            {t('signatureModal.savedTitle')}
+          </h2>
+          <div className="max-h-72 flex-1 space-y-2.5 overflow-y-auto">
+            {savedSignatures.length === 0 ? (
+              <p className="text-[12px] text-[var(--pg-text-muted)]">
+                {t('signatureModal.emptySaved')}
+              </p>
+            ) : (
+              savedSignatures.map((sig) => (
+                <div
+                  key={sig.id}
+                  className="rounded-xl border border-[var(--pg-border)] bg-[var(--pg-raised)] p-2.5"
+                >
+                  <div className="mb-2 flex items-center justify-between gap-2">
+                    <span className="truncate text-[12px] font-medium text-[var(--pg-text-primary)]">
+                      {sig.name}
+                    </span>
+                    <div className="flex shrink-0 items-center gap-1">
+                      <button
+                        type="button"
+                        onClick={() => onSelectSaved(sig)}
+                        className="inline-flex h-6 items-center rounded-md bg-[var(--pg-btn-primary-bg)] px-2 text-[11px] font-medium text-[var(--pg-btn-primary-fg)] transition-[background-color] duration-150 hover:bg-[var(--pg-btn-primary-hover)]"
+                      >
+                        {t('signatureModal.useSaved')}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => onDeleteSaved(sig.id)}
+                        title={t('signatureModal.deleteSaved')}
+                        aria-label={t('signatureModal.deleteSaved')}
+                        className="inline-flex h-6 w-6 items-center justify-center rounded-md text-[var(--pg-text-muted)] transition-[background-color,color] duration-150 hover:bg-[var(--pg-danger-soft)] hover:text-[var(--pg-danger)]"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" strokeWidth={1.5} />
+                      </button>
                     </div>
-                    <img
-                      src={sig.dataUrl}
-                      alt={sig.name}
-                      className="h-12 w-full rounded bg-white p-1 object-contain"
-                    />
                   </div>
-                ))
-              )}
-            </div>
+                  <img
+                    src={sig.dataUrl}
+                    alt={sig.name}
+                    className="h-12 w-full rounded-md bg-[#fdfcfa] object-contain p-1"
+                  />
+                </div>
+              ))
+            )}
           </div>
         </div>
       </div>
-    </div>
+    </ModalDialog>
   );
 };
