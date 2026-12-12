@@ -1,4 +1,4 @@
-# Pagery (v1.4.2)
+# Pagery (v1.4.3)
 
 [![Release](https://img.shields.io/github/v/release/DttHiper/Pagery?color=6366f1&label=Release)](https://github.com/DttHiper/Pagery/releases/latest)
 [![Downloads](https://img.shields.io/github/downloads/DttHiper/Pagery/total?color=4f46e5&label=Downloads)](https://github.com/DttHiper/Pagery/releases)
@@ -40,6 +40,7 @@
   - Matte-graphite Dark Mode (default) and archival-paper Light Mode with a proofing-vermilion accent and keyboard-accessible focus states.
   - Instant **English (`en`)** and **Turkish (`tr`)** language switcher, including native menus.
   - Built-in in-app auto-updater on startup (with **Update Now** automatic download, install & relaunch with live download/install progress bar, **Remind Me Later**, and **Skip This Version**) plus **Check for Updates…** in the native application menu.
+  - The compact update dialog shows what changed, using the GitHub release page when the API rate limit is reached.
 
 ---
 

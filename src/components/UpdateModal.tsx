@@ -43,6 +43,17 @@ export const UpdateModal: React.FC<UpdateModalProps> = ({
 }) => {
   const { t } = useI18n();
 
+  const changes = updateInfo?.releaseNotes
+    .split(/^#{1,6}\s+(?:Downloads|İndirmeler)\s*$/im, 1)[0]
+    .replace(/^#{1,6}\s+Pagery v?[\d.]+\s*$/im, '')
+    .replace(/^#{1,6}\s+New Features\s*$/im, t('updateModal.features'))
+    .replace(/^#{1,6}\s+Fixes\s*$/im, t('updateModal.fixes'))
+    .replace(/^#{1,6}\s+/gm, '')
+    .replace(/^[-*+] +/gm, '• ')
+    .replace(/\*\*|`/g, '')
+    .replace(/\n\s*\n/g, '\n')
+    .trim();
+
   const isOpen = updateInfo !== null;
   const isUpToDate = updateInfo !== null && !updateInfo.hasUpdate;
   const isBusy = installProgress !== null;
@@ -97,45 +108,39 @@ export const UpdateModal: React.FC<UpdateModalProps> = ({
       )}
 
       {updateInfo && !isUpToDate && (
-        <div className="space-y-5 p-6">
-          <p className="text-[13px] leading-[1.6] text-[var(--pg-text-secondary)]">
-            {t('updateModal.subtitle')}
-          </p>
-
-          <div className="grid grid-cols-2 gap-3 rounded-xl border border-[var(--pg-border)] bg-[var(--pg-raised)] p-3.5">
-            <div>
-              <div className="text-[12px] text-[var(--pg-text-muted)]">
-                {t('updateModal.currentVersion')}
-              </div>
-              <div
-                className="mt-1 text-[14px] font-medium text-[var(--pg-text-primary)] tabular-nums"
-                style={{ fontFamily: 'var(--pg-font-mono)' }}
-              >
-                v{updateInfo.currentVersion}
-              </div>
-            </div>
-            <div>
-              <div className="text-[12px] text-[var(--pg-text-muted)]">
-                {t('updateModal.latestVersion')}
-              </div>
-              <div
-                className="mt-1 text-[14px] font-medium text-[var(--pg-accent-text)] tabular-nums"
-                style={{ fontFamily: 'var(--pg-font-mono)' }}
-              >
-                v{updateInfo.latestVersion}
-              </div>
-            </div>
+        <div className="space-y-4 px-6 py-5">
+          <div className="flex items-center justify-between gap-2 text-[13px] text-[var(--pg-text-secondary)]">
+            <span>{t('updateModal.currentVersion')} <span className="tabular-nums">v{updateInfo.currentVersion}</span></span>
+            <span className="font-medium text-[var(--pg-accent-text)]">
+              {t('updateModal.latestVersion')} <span className="tabular-nums">v{updateInfo.latestVersion}</span>
+            </span>
           </div>
 
-          {updateInfo.releaseNotes.trim() && (
-            <div>
-              <div className="mb-2 text-[12px] font-medium text-[var(--pg-text-secondary)]">
-                {t('updateModal.notesTitle')}
-              </div>
-              <div className="max-h-36 overflow-y-auto rounded-xl border border-[var(--pg-border)] bg-[var(--pg-raised)] p-3.5 text-[12px] whitespace-pre-wrap leading-[1.6] text-[var(--pg-text-secondary)]">
-                {updateInfo.releaseNotes}
-              </div>
-            </div>
+          {!isBusy && (
+            <section>
+              <h2 className="mb-2 text-[14px] font-medium">{t('updateModal.notesTitle')}</h2>
+              {changes ? (
+                <div
+                  tabIndex={0}
+                  className="max-h-[min(13rem,32dvh)] space-y-2 overflow-y-auto rounded-xl border border-[var(--pg-border)] bg-[var(--pg-raised)] p-3.5 text-[13px] leading-[1.5] text-[var(--pg-text-secondary)] [overflow-wrap:anywhere]"
+                >
+                  {changes.split('\n').map((line, index) => (
+                    <p key={index} className={line.startsWith('• ') ? 'pl-3 -indent-3' : 'font-medium text-[var(--pg-text-primary)]'}>
+                      {line}
+                    </p>
+                  ))}
+                </div>
+              ) : (
+                <p className="text-[13px] text-[var(--pg-text-secondary)]">
+                  {t('updateModal.noNotes')}{' '}
+                  {!installError && (
+                    <button type="button" onClick={onOpenReleasePage} className="underline">
+                      {t('updateModal.openReleasePage')}
+                    </button>
+                  )}
+                </p>
+              )}
+            </section>
           )}
 
           {installProgress && (

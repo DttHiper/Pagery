@@ -396,21 +396,23 @@ fn current_target_os() -> &'static str {
     }
 }
 
-fn fetch_latest_via_web_redirect(current_version: &str) -> Result<UpdateInfo, String> {
-    #[cfg(target_os = "windows")]
-    let null_dev = "NUL";
-    #[cfg(not(target_os = "windows"))]
-    let null_dev = "/dev/null";
+fn release_notes_from_html(html: &str) -> String {
+    let document = dom_query::Document::from(html);
+    document
+        .select("[data-test-selector='body-content'].markdown-body")
+        .get(0)
+        .map(|body| body.md(None).trim().to_owned())
+        .unwrap_or_default()
+}
 
+fn fetch_latest_via_web_redirect(current_version: &str) -> Result<UpdateInfo, String> {
     let output = Command::new("curl")
         .args([
             "-sSL",
             "-m",
             "8",
-            "-o",
-            null_dev,
             "-w",
-            "%{http_code}\n%{url_effective}",
+            "\n%{http_code}\n%{url_effective}",
             "-H",
             "User-Agent: Pagery-Updater",
             "https://github.com/DttHiper/Pagery/releases/latest",
@@ -424,14 +426,15 @@ fn fetch_latest_via_web_redirect(current_version: &str) -> Result<UpdateInfo, St
     }
 
     let text = String::from_utf8_lossy(&output.stdout);
-    let mut lines = text.lines();
-    let status_code: u16 = lines
+    let mut parts = text.rsplitn(3, '\n');
+    let effective_url = parts.next().unwrap_or_default().trim();
+    let status_code = parts
         .next()
-        .unwrap_or("000")
+        .unwrap_or_default()
         .trim()
-        .parse()
+        .parse::<u16>()
         .unwrap_or(0);
-    let effective_url = lines.next().unwrap_or("").trim();
+    let html = parts.next().unwrap_or_default();
 
     if status_code == 404 {
         return Ok(UpdateInfo {
@@ -467,6 +470,7 @@ fn fetch_latest_via_web_redirect(current_version: &str) -> Result<UpdateInfo, St
         build_fallback_update_info(&tag_name, current_version, current_target_os(), None);
 
     if info.has_update {
+        info.release_notes = release_notes_from_html(html);
         if let Some(url) = info.download_url.as_deref() {
             if let Ok(head_out) = Command::new("curl")
                 .args(["-sSLI", "-m", "6", "-H", "User-Agent: Pagery-Updater", url])
@@ -803,6 +807,19 @@ mod tests {
     use super::*;
 
     #[test]
+    fn web_fallback_preserves_release_notes_without_page_chrome() {
+        let html = r#"<nav>Menu</nav>
+            <div data-test-selector="body-content" class="markdown-body tmp-my-3">
+              <h3>Fixes</h3><ul><li><strong>Ölçek</strong> &amp; PDF</li></ul>
+            </div><footer>Assets</footer>"#;
+        let notes = release_notes_from_html(html);
+        assert!(notes.contains("### Fixes"));
+        assert!(notes.contains("**Ölçek** & PDF"));
+        assert!(!notes.contains("Menu") && !notes.contains("Assets"));
+        assert!(release_notes_from_html("<nav>Menu</nav>").is_empty());
+    }
+
+    #[test]
     fn semver_comparison_handles_v_prefix_and_ordering() {
         assert!(is_newer_version("1.0.0", "v1.1.0"));
         assert!(is_newer_version("1.1.0", "1.1.1"));
@@ -835,6 +852,7 @@ mod tests {
         assert!(info.has_update);
         assert_eq!(info.current_version, "1.2.0");
         assert_eq!(info.latest_version, "1.3.0");
+        assert_eq!(info.release_notes, "Bug fixes and improvements.");
         assert!(info.download_url.is_some());
         assert!(info.asset_size.is_some());
     }

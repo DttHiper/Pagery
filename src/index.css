@@ -133,9 +133,11 @@ dialog.pg-dialog {
   border: 0;
   background: transparent;
   color: var(--pg-text-primary);
-  max-width: calc(100vw - 32px);
+  width: calc(100vw - 32px);
   max-height: calc(100dvh - 32px);
-  overflow: visible;
+  overflow: auto;
+  border-radius: 1rem;
+  box-shadow: var(--pg-shadow-float);
   opacity: 0;
   transition-property: opacity, transform, display, overlay;
   transition-duration: 200ms;

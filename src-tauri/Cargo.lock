@@ -747,6 +747,7 @@ dependencies = [
  "cssparser",
  "foldhash",
  "html5ever",
+ "memchr",
  "precomputed-hash",
  "selectors",
  "tendril",
@@ -2364,8 +2365,9 @@ checksum = "04744f49eae99ab78e0d5c0b603ab218f515ea8cfe5a456d7629ad883a3b6e7d"
 
 [[package]]
 name = "pagery"
-version = "1.4.2"
+version = "1.4.3"
 dependencies = [
+ "dom_query",
  "lopdf",
  "serde",
  "serde_json",

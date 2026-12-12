@@ -88,10 +88,10 @@ export const ModalDialog: React.FC<ModalDialogProps> = ({
       onClose={() => {
         if (isOpen && dismissible) onClose();
       }}
-      className={`pg-dialog w-full ${maxWidthClass}`}
+      className={`pg-dialog ${maxWidthClass}`}
     >
       {isOpen && (
-        <div className="overflow-hidden rounded-2xl border border-[var(--pg-border-strong)] bg-[var(--pg-surface)] text-[var(--pg-text-primary)] shadow-[var(--pg-shadow-float)]">
+        <div className="overflow-hidden rounded-2xl border border-[var(--pg-border-strong)] bg-[var(--pg-surface)] text-[var(--pg-text-primary)]">
           <div className="flex items-center justify-between gap-3 border-b border-[var(--pg-border)] px-6 py-4">
             <div className="flex min-w-0 items-center gap-2.5">
               {icon && (

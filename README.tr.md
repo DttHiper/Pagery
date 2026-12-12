@@ -1,4 +1,4 @@
-# Pagery (v1.4.2)
+# Pagery (v1.4.3)
 
 [![Sürüm](https://img.shields.io/github/v/release/DttHiper/Pagery?color=6366f1&label=S%C3%BCr%C3%BCm)](https://github.com/DttHiper/Pagery/releases/latest)
 [![İndirmeler](https://img.shields.io/github/downloads/DttHiper/Pagery/total?color=4f46e5&label=%C4%B0ndirmeler)](https://github.com/DttHiper/Pagery/releases)
@@ -40,6 +40,7 @@
   - Mat grafit Koyu Tema (varsayılan) ve arşiv kağıdı Açık Tema desteği, kırmızımtrak düzeltme vurgusu ve klavye erişilebilir odak göstergeleri.
   - Yerel menüler dahil üst çubuktan anında **İngilizce (`en`)** ve **Türkçe (`tr`)** dil değişimi.
   - Açılışta otomatik güncelleme denetimi (**Şimdi Güncelle** ile canlı indirme/kurulum ilerleme çubuğu eşliğinde uygulama içi otomatik indirme, kurulum ve yeniden başlatma, **Sonra Hatırlat**, **Bu Sürümü Atla**) ve yerel uygulama menüsünde **Güncellemeleri Denetle…** seçeneği.
+  - Kompakt güncelleme penceresinde GitHub API sınırına ulaşıldığında da sürüm sayfasından alınan yenilikleri okuyabilirsiniz.
 
 ---
 
