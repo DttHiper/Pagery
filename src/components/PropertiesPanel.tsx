@@ -675,23 +675,28 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
 
             {selectedAnnotation?.type === 'whiteout' ||
             (!selectedAnnotation && activeTool === 'whiteout') ? (
-              <SwatchPicker
-                label={t('properties.patchColor')}
-                value={
-                  selectedAnnotation?.type === 'whiteout'
-                    ? selectedAnnotation.fillColor
-                    : defaults.whiteoutColor
-                }
-                swatches={PATCH_SWATCHES}
-                customLabel={t('properties.customColor')}
-                onChange={(color) => {
-                  if (selectedAnnotation?.type === 'whiteout') {
-                    onUpdateSelected({ fillColor: color });
-                  } else {
-                    onChangeDefaults({ whiteoutColor: color });
+              <>
+                <p className="text-xs leading-relaxed text-[var(--pg-text-muted)]">
+                  {t('properties.whiteoutHint')}
+                </p>
+                <SwatchPicker
+                  label={t('properties.patchColor')}
+                  value={
+                    selectedAnnotation?.type === 'whiteout'
+                      ? selectedAnnotation.fillColor
+                      : defaults.whiteoutColor
                   }
-                }}
-              />
+                  swatches={PATCH_SWATCHES}
+                  customLabel={t('properties.customColor')}
+                  onChange={(color) => {
+                    if (selectedAnnotation?.type === 'whiteout') {
+                      onUpdateSelected({ fillColor: color });
+                    } else {
+                      onChangeDefaults({ whiteoutColor: color });
+                    }
+                  }}
+                />
+              </>
             ) : (
               <>
                 <SwatchPicker

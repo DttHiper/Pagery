@@ -1,4 +1,4 @@
-# Pagery (v1.4.1)
+# Pagery (v1.4.2)
 
 [![Release](https://img.shields.io/github/v/release/DttHiper/Pagery?color=6366f1&label=Release)](https://github.com/DttHiper/Pagery/releases/latest)
 [![Downloads](https://img.shields.io/github/downloads/DttHiper/Pagery/total?color=4f46e5&label=Downloads)](https://github.com/DttHiper/Pagery/releases)
@@ -27,9 +27,9 @@
   - Rotate pages (`90° CW` / `90° CCW`), duplicate pages, delete pages, extract selected pages to a new PDF, and merge/insert another local PDF.
 - **Editing & Annotation Tools**
   - **Select (`V`)**: Select, drag, resize, edit properties, or delete (`Delete` / `Backspace`) placed objects.
-  - **Text Box (`T`) & 60 Studio Fonts**: Add UTF-8 text (including Turkish characters `ğ ş ı İ ö ü ç`) and full Unicode mathematical expressions using **60 locally bundled open-source fonts** across 6 categories (**Sans**, **Serif**, **Math & Academic**, **Monospace**, **Display**, **Handwriting** — 10 fonts each), searchable font picker with recent history, quick **Math & Symbols** insertion bar, configurable size, bold, italic, color, alignment, and optional opaque background patch.
-  - **Direct PDF Text Edit (`E` or Double-Click in `V`)**: Click existing PDF text (or double-click in Select mode) to automatically match the exact or closest bundled font across all 60 studio fonts (via embedded PDF font metadata + 2-stage pixel-level visual font matching), bold/italic style, text alignment (`left` / `center` / `right`), calibrated baseline & size (with a precision slider + stepper control and zero vertical jump between editing, preview, and PDF export), and ink color. Inline superscripts, subscripts, and combining vector overlines (`𝑥² + 5𝑦² = 20`, `M₁`, `𝑎̅`) merge seamlessly into editable runs, while dragging across vector equations/images edits non-text regions and rewrites the PDF content stream directly via Rust (`lopdf`) on export. For scanned, image-only, or rasterized slide-deck PDFs (such as NotebookLM exports), Pagery pre-scans visible pages in the background using dual-pass offline OS OCR (**Apple Vision** Accurate + Fast on macOS, **Windows Media OCR** on Windows) combined with a local visual line-recovery, mixed prose+math repairer, and mathematical formula recognizer (`∀ ∃ ε ⟹ |xₙ - xₘ| ∑ ∫ √ ∞ ℝ ℕ ℤ`). Per-run glyph fallback via **Noto Sans Math** and **STIX Two Math** guarantees zero missing-glyph boxes when saving any mathematical expression in any font.
-  - **Highlight (`H`) & Shapes (`R`)**: Semi-transparent highlighter, rectangle, line, arrow, and solid whiteout/redact box.
+  - **Text Box (`T`) & 60 Studio Fonts**: Add UTF-8 text (including Turkish characters `ğ ş ı İ ö ü ç`) and Unicode mathematical expressions using **60 locally bundled open-source fonts** across 6 categories (**Sans**, **Serif**, **Math & Academic**, **Monospace**, **Display**, **Handwriting** — 10 fonts each), searchable font picker with recent history, quick **Math & Symbols** insertion bar, configurable size, bold, italic, color, alignment, and optional opaque background patch.
+  - **Direct PDF Text Edit (`E` or Double-Click in `V`)**: Click existing PDF text (or double-click in Select mode) to automatically match the exact or closest bundled font across all 60 studio fonts (via embedded PDF font metadata + 2-stage pixel-level visual font matching), bold/italic style, text alignment (`left` / `center` / `right`), calibrated baseline & size (with a precision slider + stepper control and zero vertical jump between editing, preview, and PDF export), and ink color. Inline superscripts, subscripts, and combining vector overlines (`𝑥² + 5𝑦² = 20`, `M₁`, `𝑎̅`) merge seamlessly into editable runs, while dragging across vector equations/images edits non-text regions and rewrites the PDF content stream directly via Rust (`lopdf`) on export. For scanned, image-only, or rasterized slide-deck PDFs (such as NotebookLM exports), Pagery pre-scans visible pages in the background using dual-pass offline OS OCR (**Apple Vision** Accurate + Fast on macOS, **Windows Media OCR** on Windows) combined with a local visual line-recovery, mixed prose+math repairer, and mathematical formula recognizer (`∀ ∃ ε ⟹ |xₙ - xₘ| ∑ ∫ √ ∞ ℝ ℕ ℤ`). Per-run glyph fallback via **Noto Sans Math** and **STIX Two Math** extends math symbol coverage. Available glyphs depend on the bundled fonts.
+  - **Highlight (`H`) & Shapes (`R`)**: Semi-transparent highlighter, rectangle, line, arrow, and opaque whiteout box. **Whiteout only covers content visually. The underlying text can still be searched or copied.**
   - **Draw (`P`) & Signature (`S`)**: Smooth freehand pen tool and Signature Studio (draw with mouse/trackpad or import a local PNG) with local persistence across documents.
 - **Accurate Export & Compression**
   - **Non-destructive editing & Undo/Redo**: `Ctrl/Cmd+Z` and `Ctrl/Cmd+Shift+Z` across page and annotation edits; changes are baked into the PDF only on Save/Export (`Ctrl/Cmd+S` / `Ctrl/Cmd+Shift+S`).
@@ -38,8 +38,8 @@
 - **UI/UX, Localization & Updates**
   - Redesigned studio workspace featuring a quiet top action header, dedicated left vertical tool rail, bottom page-navigation and zoom status bar, asymmetric editorial welcome screen, and native `<dialog>` modals.
   - Matte-graphite Dark Mode (default) and archival-paper Light Mode with a proofing-vermilion accent and keyboard-accessible focus states.
-  - Instant **English (`en`)** and **Turkish (`tr`)** language switcher.
-  - Built-in in-app auto-updater on startup (with **Update Now** automatic download, install & relaunch with live download/install progress bar, **Remind Me Later**, and **Skip This Version**) plus **Check for Updates...** in the native application menu.
+  - Instant **English (`en`)** and **Turkish (`tr`)** language switcher, including native menus.
+  - Built-in in-app auto-updater on startup (with **Update Now** automatic download, install & relaunch with live download/install progress bar, **Remind Me Later**, and **Skip This Version**) plus **Check for Updates…** in the native application menu.
 
 ---
 
@@ -51,7 +51,7 @@
 | `Ctrl/Cmd + S` | Save PDF |
 | `Ctrl/Cmd + Shift + S` | Save PDF As |
 | `Ctrl/Cmd + Z` | Undo |
-| `Ctrl/Cmd + Shift + Z` | Redo |
+| `Ctrl/Cmd + Shift + Z` / `Ctrl/Cmd + Y` | Redo |
 | `Ctrl/Cmd + Wheel` | Zoom in / out |
 | `Ctrl/Cmd + +` / `-` | Zoom in / out |
 | `Ctrl/Cmd + 0` | Fit Width |
@@ -71,8 +71,8 @@
 
 - **Desktop Shell**: Tauri v2 (Rust) with `@tauri-apps/plugin-dialog` & `@tauri-apps/plugin-fs`
 - **Frontend**: React 19, TypeScript, Vite, Tailwind CSS v4, `lucide-react`
-- **PDF Rendering**: `pdfjs-dist` (locally bundled worker)
-- **PDF Manipulation & Export**: `pdf-lib` + `@pdf-lib/fontkit` with 60 locally bundled SIL OFL 1.1 static `.ttf` fonts (including `NotoSansMath-Regular.ttf` and `STIXTwoMath-Regular.ttf` for 100% Unicode math symbol coverage)
+- **PDF Rendering**: `pdfjs-dist` (locally bundled worker and standard PDF fonts)
+- **PDF Manipulation & Export**: `pdf-lib` + `@pdf-lib/fontkit` with 60 locally bundled SIL OFL 1.1 static `.ttf` fonts (including `NotoSansMath-Regular.ttf` and `STIXTwoMath-Regular.ttf` for Unicode math fallback)
 
 ---
 
@@ -82,6 +82,8 @@
 
 - **Node.js** (v20+) & **npm**
 - **Rust** toolchain (`rustc`, `cargo`) and Tauri v2 platform prerequisites
+
+The macOS script builds a universal app for Apple Silicon and Intel using both Rust targets. The Windows cross-build on macOS requires MinGW-w64 (`brew install mingw-w64`).
 
 ### Commands
 
@@ -95,9 +97,10 @@ npm run tauri dev
 # Type-check & run unit/integration tests
 npx tsc --noEmit
 npm test
+npm run build
 
 # Run Rust backend tests & clippy
-cd src-tauri && cargo test && cargo clippy -- -D warnings
+(cd src-tauri && cargo test && cargo clippy -- -D warnings)
 
 # Build production desktop release artifacts locally (outputs Pagery.app, Pagery.dmg, and Pagery-Windows-x64.zip in repo root)
 bash scripts/build_macos.sh

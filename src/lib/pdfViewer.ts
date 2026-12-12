@@ -19,7 +19,7 @@ import {
 import { normalizeRotation, uiPointToPdfPoint } from './pdfCoordinates';
 import type { OcrTextBox } from './platform';
 
-GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
+if (!import.meta.env.SSR) GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
 
 export class PdfLoadError extends Error {
   public readonly code: 'PASSWORD_REQUIRED' | 'CORRUPTED_PDF';
@@ -64,6 +64,9 @@ export async function loadPdfProxy(bytes: Uint8Array): Promise<PDFDocumentProxy>
       data: bytes.slice(),
       isEvalSupported: false,
       useSystemFonts: false,
+      standardFontDataUrl: import.meta.env.SSR
+        ? process.cwd() + '/node_modules/pdfjs-dist/standard_fonts/'
+        : import.meta.env.BASE_URL,
     });
     return await loadingTask.promise;
   } catch (err: unknown) {

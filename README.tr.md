@@ -1,4 +1,4 @@
-# Pagery (v1.4.1)
+# Pagery (v1.4.2)
 
 [![Sürüm](https://img.shields.io/github/v/release/DttHiper/Pagery?color=6366f1&label=S%C3%BCr%C3%BCm)](https://github.com/DttHiper/Pagery/releases/latest)
 [![İndirmeler](https://img.shields.io/github/downloads/DttHiper/Pagery/total?color=4f46e5&label=%C4%B0ndirmeler)](https://github.com/DttHiper/Pagery/releases)
@@ -27,9 +27,9 @@
   - Sayfa döndürme (`90° Sağa / Sola`), sayfa çoğaltma, silme, seçili sayfaları yeni PDF'e ayırma ve başka bir yerel PDF dosyasını ekleme/birleştirme.
 - **Düzenleme ve Açıklama Araçları**
   - **Seç (`V`)**: Yerleştirilen nesneleri seçme, taşıma, yeniden boyutlandırma, özelliklerini düzenleme veya silme (`Delete` / `Backspace`).
-  - **Metin Kutusu (`T`) ve 60 Stüdyo Yazı Tipi**: 6 kategoride (**Sans**, **Serif**, **Matematik ve Akademik**, **Mono**, **Başlık**, **El Yazısı** — her kategoride 10 yazı tipi) **60 yerel açık kaynak yazı tipi**, aranabilir yazı tipi seçici, hızlı **Matematik ve Semboller** ekleme çubuğu, tam Türkçe/UTF-8 (`ğ ş ı İ ö ü ç`) ve tam Unicode matematik sembolü desteği, boyut, kalın, italik, renk, hizalama ve isteğe bağlı opak arka plan yaması.
-  - **Doğrudan PDF Metin Düzenleme (`E` veya `V` Modunda Çift Tıklama)**: Mevcut PDF metnine tıklayarak 60 stüdyo yazı tipinin tamamı arasından birebir eşleşen veya görsel olarak en yakın yazı tipini (gömülü PDF font metaverisi + 2 aşamalı piksel düzeyinde görsel font eşleştirme ile), kalın/italik stilini, metin hizalamasını (`sol` / `orta` / `sağ`), tam taban çizgisi (baseline) ve boyut kalibrasyonunu (hassas kaydırıcı + sayısal stepper kontrolü ve düzenleme, önizleme ile dışa aktarım arasında sıfır dikey kayma) ve mürekkep rengini otomatik algılar. Satır içi üsler, alt simgeler ve birleşik vektör çizgileri (`𝑥² + 5𝑦² = 20`, `M₁`, `𝑎̅`) tek bir düzenlenebilir metin olarak birleştirilir; dışa aktarımda Rust (`lopdf`) ile PDF içerik akışı doğrudan güncellenir. Taranmış, yalnızca görsel içeren veya raster slayt PDF'lerinde (ör. NotebookLM çıktıları) görünür sayfaları arka planda çift geçişli çevrimdışı işletim sistemi OCR'ı (macOS'ta **Apple Vision** Accurate + Fast, Windows'ta **Windows Media OCR**), yerel görsel satır kurtarma, karma metin+formül onarıcı ve matematiksel formül tanıma motoru (`∀ ∃ ε ⟹ |xₙ - xₘ| ∑ ∫ √ ∞ ℝ ℕ ℤ`) ile tarar. **Noto Sans Math** ve **STIX Two Math** karakter bazlı yedekleme sayesinde hangi yazı tipi seçilirse seçilsin tüm matematik sembolleri PDF'e eksiksiz gömülür.
-  - **Vurgula (`H`) ve Şekiller (`R`)**: Yarı saydam vurgulayıcı, dikdörtgen, çizgi, ok ve opak kapatma/beyazlatma kutusu.
+  - **Metin Kutusu (`T`) ve 60 Stüdyo Yazı Tipi**: 6 kategoride (**Sans**, **Serif**, **Matematik ve Akademik**, **Mono**, **Başlık**, **El Yazısı** — her kategoride 10 yazı tipi) **60 yerel açık kaynak yazı tipi**, son kullanılanları gösteren aranabilir yazı tipi seçici, hızlı **Matematik ve Semboller** ekleme çubuğu, tam Türkçe/UTF-8 (`ğ ş ı İ ö ü ç`) ve Unicode matematik sembolü desteği, boyut, kalın, italik, renk, hizalama ve isteğe bağlı opak arka plan yaması.
+  - **Doğrudan PDF Metin Düzenleme (`E` veya `V` Modunda Çift Tıklama)**: Mevcut PDF metnine tıklayarak 60 stüdyo yazı tipinin tamamı arasından birebir eşleşen veya görsel olarak en yakın yazı tipini (gömülü PDF font metaverisi + 2 aşamalı piksel düzeyinde görsel font eşleştirme ile), kalın/italik stilini, metin hizalamasını (`sol` / `orta` / `sağ`), tam taban çizgisi (baseline) ve boyut kalibrasyonunu (hassas kaydırıcı + sayısal stepper kontrolü ve düzenleme, önizleme ile dışa aktarım arasında sıfır dikey kayma) ve mürekkep rengini otomatik algılar. Satır içi üsler, alt simgeler ve birleşik vektör çizgileri (`𝑥² + 5𝑦² = 20`, `M₁`, `𝑎̅`) tek bir düzenlenebilir metin olarak birleştirilir; vektör denklemlerinin ve görüntülerin üzerindeki alanlar sürüklenerek seçilebilir. Metin düzenlemelerinde dışa aktarımda Rust (`lopdf`) ile PDF içerik akışı doğrudan güncellenir. Taranmış, yalnızca görsel içeren veya raster slayt PDF'lerinde (ör. NotebookLM çıktıları) görünür sayfaları arka planda çift geçişli çevrimdışı işletim sistemi OCR'ı (macOS'ta **Apple Vision** Accurate + Fast, Windows'ta **Windows Media OCR**), yerel görsel satır kurtarma, karma metin+formül onarıcı ve matematiksel formül tanıma motoru (`∀ ∃ ε ⟹ |xₙ - xₘ| ∑ ∫ √ ∞ ℝ ℕ ℤ`) ile tarar. **Noto Sans Math** ve **STIX Two Math** ile daha fazla matematik sembolü desteklenir. Kullanılabilen karakterler paketli fontlara bağlıdır.
+  - **Vurgula (`H`) ve Şekiller (`R`)**: Yarı saydam vurgulayıcı, dikdörtgen, çizgi, ok ve opak beyazlatma kutusu. **Beyazlatma yalnızca içeriğin üzerini kapatır. Alttaki metin hâlâ aranabilir ve kopyalanabilir.**
   - **Çizim (`P`) ve İmza (`S`)**: Akıcı serbest çizim kalemi ve yerel kalıcılığa sahip İmza Stüdyosu (fare/izleme dörtgeni ile çizim veya yerel PNG içe aktarma).
 - **Doğru Dışa Aktarım ve Sıkıştırma**
   - **Tahribatsız düzenleme ve Geri Al / Yinele**: `Ctrl/Cmd+Z` ve `Ctrl/Cmd+Shift+Z` geçmişi; değişiklikler yalnızca Kaydet/Dışa Aktar (`Ctrl/Cmd+S` / `Ctrl/Cmd+Shift+S`) sırasında PDF'e işlenir.
@@ -38,8 +38,8 @@
 - **Arayüz, Dil Desteği ve Güncellemeler**
   - Sade üst işlem çubuğu, sol dikey araç çubuğu, alt sayfa gezinme ve yakınlaştırma durum çubuğu, editöryal karşılama ekranı ve yerel `<dialog>` pencereleriyle baştan tasarlanan stüdyo arayüzü.
   - Mat grafit Koyu Tema (varsayılan) ve arşiv kağıdı Açık Tema desteği, kırmızımtrak düzeltme vurgusu ve klavye erişilebilir odak göstergeleri.
-  - Üst çubuktan anında **İngilizce (`en`)** ve **Türkçe (`tr`)** dil değişimi.
-  - Açılışta otomatik güncelleme denetimi (**Şimdi Güncelle** ile canlı indirme/kurulum ilerleme çubuğu eşliğinde uygulama içi otomatik indirme, kurulum ve yeniden başlatma, **Sonra Hatırlat**, **Bu Sürümü Atla**) ve yerel uygulama menüsünde **Check for Updates...** seçeneği.
+  - Yerel menüler dahil üst çubuktan anında **İngilizce (`en`)** ve **Türkçe (`tr`)** dil değişimi.
+  - Açılışta otomatik güncelleme denetimi (**Şimdi Güncelle** ile canlı indirme/kurulum ilerleme çubuğu eşliğinde uygulama içi otomatik indirme, kurulum ve yeniden başlatma, **Sonra Hatırlat**, **Bu Sürümü Atla**) ve yerel uygulama menüsünde **Güncellemeleri Denetle…** seçeneği.
 
 ---
 
@@ -51,7 +51,7 @@
 | `Ctrl/Cmd + S` | PDF Kaydet |
 | `Ctrl/Cmd + Shift + S` | Farklı Kaydet |
 | `Ctrl/Cmd + Z` | Geri Al |
-| `Ctrl/Cmd + Shift + Z` | Yinele |
+| `Ctrl/Cmd + Shift + Z` / `Ctrl/Cmd + Y` | Yinele |
 | `Ctrl/Cmd + Tekerlek` | Yakınlaştır / Uzaklaştır |
 | `Ctrl/Cmd + +` / `-` | Yakınlaştır / Uzaklaştır |
 | `Ctrl/Cmd + 0` | Genişliğe Sığdır |
@@ -71,8 +71,8 @@
 
 - **Masaüstü Kabuğu**: Tauri v2 (Rust), `@tauri-apps/plugin-dialog` ve `@tauri-apps/plugin-fs`
 - **Ön Yüz**: React 19, TypeScript, Vite, Tailwind CSS v4, `lucide-react`
-- **PDF Görüntüleme**: `pdfjs-dist` (yerel olarak paketlenmiş worker)
-- **PDF İşleme ve Dışa Aktarım**: `pdf-lib` + `@pdf-lib/fontkit` ve 60 yerel SIL OFL 1.1 statik `.ttf` yazı tipi (%100 Unicode matematik kapsamı için `NotoSansMath-Regular.ttf` ve `STIXTwoMath-Regular.ttf` dahil)
+- **PDF Görüntüleme**: `pdfjs-dist` (yerel worker ve standart PDF fontları)
+- **PDF İşleme ve Dışa Aktarım**: `pdf-lib` + `@pdf-lib/fontkit` ve 60 yerel SIL OFL 1.1 statik `.ttf` yazı tipi (Unicode matematik sembollerini desteklemek için `NotoSansMath-Regular.ttf` ve `STIXTwoMath-Regular.ttf` dahil)
 
 ---
 
@@ -82,6 +82,8 @@
 
 - **Node.js** (v20+) ve **npm**
 - **Rust** araç zinciri (`rustc`, `cargo`) ve Tauri v2 sistem gereksinimleri
+
+macOS betiği iki Rust hedefini kullanarak Apple Silicon ve Intel için tek bir uygulama üretir. macOS üzerinde Windows paketi oluşturmak için MinGW-w64 gerekir (`brew install mingw-w64`).
 
 ### Komutlar
 
@@ -95,9 +97,10 @@ npm run tauri dev
 # Tip kontrolü ve testleri çalıştır
 npx tsc --noEmit
 npm test
+npm run build
 
 # Rust arka uç testleri ve clippy kontrolü
-cd src-tauri && cargo test && cargo clippy -- -D warnings
+(cd src-tauri && cargo test && cargo clippy -- -D warnings)
 
 # Yerel masaüstü sürüm paketlerini derle (depo kökünde Pagery.app, Pagery.dmg ve Pagery-Windows-x64.zip üretir)
 bash scripts/build_macos.sh

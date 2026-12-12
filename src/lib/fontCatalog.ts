@@ -903,18 +903,9 @@ export async function loadFontBytes(
   if (!promise) {
     promise = (async () => {
       const url = FONT_ASSET_URLS[`../assets/fonts/${rel}`];
-      if (url && typeof fetch === 'function' && !url.startsWith('/@fs/') && typeof window !== 'undefined') {
-        const res = await fetch(url);
-        if (res.ok) {
-          return new Uint8Array(await res.arrayBuffer());
-        }
-      }
-      // Node / Vitest local disk fallback
-      if (typeof process !== 'undefined' && process.versions?.node) {
-        const fsMod = await import('node:fs');
-        const pathMod = await import('node:path');
-        const diskPath = pathMod.resolve(process.cwd(), 'src/assets/fonts', rel);
-        return new Uint8Array(fsMod.readFileSync(diskPath));
+      if (import.meta.env.SSR) {
+        const { readFile } = await import('node:fs/promises');
+        return new Uint8Array(await readFile(`src/assets/fonts/${rel}`));
       }
       if (url) {
         const res = await fetch(url);

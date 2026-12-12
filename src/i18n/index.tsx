@@ -1,4 +1,5 @@
-import React, { createContext, useCallback, useContext, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
+import { invoke, isTauri } from '@tauri-apps/api/core';
 import en from './en.json';
 import tr from './tr.json';
 import type { Locale } from '../types/pdf';
@@ -41,6 +42,13 @@ const I18nContext = createContext<I18nContextValue | null>(null);
 
 export const I18nProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [locale, setLocaleState] = useState<Locale>(getInitialLocale);
+
+  useEffect(() => {
+    if (!isTauri()) return;
+    invoke('set_menu_language', { labels: DICTS[locale].nativeMenu }).catch((err) => {
+      console.error('Failed to update native menu', err);
+    });
+  }, [locale]);
 
   const setLocale = useCallback((next: Locale) => {
     setLocaleState(next);

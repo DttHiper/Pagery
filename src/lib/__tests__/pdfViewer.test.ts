@@ -1,5 +1,7 @@
-import { describe, expect, it } from 'vitest';
+import { PDFDocument, StandardFonts } from 'pdf-lib';
+import { describe, expect, it, vi } from 'vitest';
 import {
+  loadPdfProxy,
   buildOcrTextSpans,
   buildSmartTextSpans,
   calibrateInlineFontSize,
@@ -266,4 +268,24 @@ describe('OCR spans, safe canvas sizing, and dark background ink sampling', () =
     );
     expect(ink).toBe('#fafafa');
   });
+});
+
+it('loads unembedded Helvetica locally without PDF.js font warnings', async () => {
+  const doc = await PDFDocument.create();
+  const font = await doc.embedFont(StandardFonts.Helvetica);
+  doc.addPage().drawText('Pagery', { font });
+  const log = vi.spyOn(console, 'log');
+  try {
+    const pdf = await loadPdfProxy(await doc.save());
+    try {
+      const page = await pdf.getPage(1);
+      const text = await page.getTextContent();
+      expect(text.items[0]).toMatchObject({ str: 'Pagery' });
+      expect(log.mock.calls.flat().join(' ')).not.toMatch(/standardFontDataUrl|standard font|LiberationSans/i);
+    } finally {
+      await pdf.destroy();
+    }
+  } finally {
+    log.mockRestore();
+  }
 });

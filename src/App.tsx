@@ -18,11 +18,6 @@ import { WelcomeScreen } from './components/WelcomeScreen';
 import { getVisualPageSize, normalizeRotation } from './lib/pdfCoordinates';
 import { computeStepZoom } from './lib/zoomUtils';
 import {
-  exportCompressedPdf,
-  exportDocumentToPdf,
-  extractPagesToPdf,
-} from './lib/pdfExporter';
-import {
   PdfLoadError,
   computeSafeCanvasSize,
   enforceSmoothCanvasContext,
@@ -386,6 +381,7 @@ const PageryWorkspace: React.FC = () => {
     async (forceSaveAs = false) => {
       if (docState.present.pages.length === 0) return;
       try {
+        const { exportDocumentToPdf } = await import('./lib/pdfExporter');
         const bytes = await exportDocumentToPdf({
           sources: docState.sources,
           pages: docState.present.pages,
@@ -416,6 +412,7 @@ const PageryWorkspace: React.FC = () => {
   const handleExtractSelected = useCallback(async () => {
     if (docState.selectedPageIds.length === 0) return;
     try {
+      const { extractPagesToPdf } = await import('./lib/pdfExporter');
       const bytes = await extractPagesToPdf(
         {
           sources: docState.sources,
@@ -445,6 +442,7 @@ const PageryWorkspace: React.FC = () => {
   const handleCompressExport = useCallback(
     async (quality: number) => {
       try {
+        const { exportCompressedPdf } = await import('./lib/pdfExporter');
         const bytes = await exportCompressedPdf({
           pages: docState.present.pages,
           quality,
