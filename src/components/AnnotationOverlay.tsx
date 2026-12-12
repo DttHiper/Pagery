@@ -10,6 +10,11 @@ import {
 } from '../lib/pdfViewer';
 import { getCssFontFamily } from '../lib/fontCatalog';
 import {
+  detectSpanTextAlignment,
+  matchVisualFontFromCanvasAsync,
+  type VisualFontMatchResult,
+} from '../lib/fontMatcher';
+import {
   filterUnownedTextSpans,
   findExistingSpanAnnotation,
   resolveDoubleClickTarget,
@@ -88,6 +93,7 @@ export const AnnotationOverlay: React.FC<AnnotationOverlayProps> = ({
   const textEditRecordedRef = useRef(false);
   const freshDirectEditIdRef = useRef<string | null>(null);
   const pendingSpanIdRef = useRef<string | null>(null);
+  const visualMatchCacheRef = useRef<Map<string, VisualFontMatchResult>>(new Map());
   const pointerDownInPropertiesRef = useRef(false);
   const [hoveredSpanId, setHoveredSpanId] = useState<string | null>(null);
 
@@ -581,7 +587,7 @@ export const AnnotationOverlay: React.FC<AnnotationOverlayProps> = ({
     }
   };
 
-  const handleSmartSpanClick = (span: TextSpanBox) => {
+  const handleSmartSpanClick = async (span: TextSpanBox) => {
     const existing = findExistingSpanAnnotation(annotations, span);
     if (existing) {
       onSelectAnnotation(existing.id);
@@ -591,110 +597,166 @@ export const AnnotationOverlay: React.FC<AnnotationOverlayProps> = ({
     if (pendingSpanIdRef.current === span.id) return;
     pendingSpanIdRef.current = span.id;
 
-    let bg = '#ffffff';
-    let ink = '#111827';
-    if (pdfCanvasRef.current) {
-      const scale = getPdfCanvasScale();
-      const rectVis = {
-        x: span.x,
-        y: span.y,
-        width: span.width,
-        height: span.height,
-      };
-      bg = sampleCanvasBackgroundColor(pdfCanvasRef.current, rectVis, scale);
-      ink = sampleCanvasTextColor(pdfCanvasRef.current, rectVis, bg, scale);
-    }
-    const id = uid('smart');
-    const isVertical = span.textRotation === 90 || span.textRotation === 270;
-    const origReadingW = isVertical ? span.height : span.width;
-    const calibratedSize = calibrateInlineFontSize(
-      span.text,
-      span.fontSize,
-      origReadingW,
-      span.fontFamily,
-      span.bold,
-      span.italic,
-    );
-    const vMetrics = measureCssFontVerticalMetrics(
-      span.fontFamily,
-      calibratedSize,
-      span.bold,
-      span.italic,
-    );
-    const measuredW = measureCssTextWidth(
-      span.text,
-      calibratedSize,
-      span.fontFamily,
-      span.bold,
-      span.italic,
-    );
-    const neededReadingW = Math.max(origReadingW, measuredW + 2);
-    const neededCrossH = Math.max(
-      isVertical ? span.width : span.height,
-      Math.ceil(calibratedSize * vMetrics.lineHeightRatio),
-    );
-    const width = isVertical ? neededCrossH : neededReadingW;
-    const height = isVertical ? neededReadingW : neededCrossH;
+    try {
+      let bg = '#ffffff';
+      let ink = '#111827';
+      let resolvedText = span.text;
+      let resolvedFontFamily: FontFamily = span.fontFamily;
+      let resolvedBold = span.bold;
+      let resolvedItalic = span.italic;
+      let visualCalibratedSize: number | undefined;
+      let visualCalibratedBaseline: number | undefined;
+      const resolvedAlign =
+        span.align ?? detectSpanTextAlignment(span, textSpans, visualWidth);
 
-    // Lock the CSS first-line typographic baseline onto the exact original glyph baseline
-    const spanBaselineOffset =
-      span.baselineOffset ??
-      (span.source === 'ocr' ? span.height * 0.76 : calibratedSize * 0.88);
-    let x = span.x;
-    let y = span.y;
-    if (span.textRotation === 0) {
-      x = Math.max(0, Math.min(visualWidth - width, span.x));
-      y = span.y + spanBaselineOffset - vMetrics.cssBaselineFromTop;
-    } else if (span.textRotation === 180) {
-      x = Math.max(0, Math.min(visualWidth - width, span.x + span.width - width));
-      const targetBaselineY = span.y + span.height - spanBaselineOffset;
-      y = targetBaselineY - (height - vMetrics.cssBaselineFromTop);
-    } else if (span.textRotation === 90) {
-      const targetBaselineX = span.x + span.width - spanBaselineOffset;
-      x = targetBaselineX - (width - vMetrics.cssBaselineFromTop);
-      y = Math.max(0, Math.min(visualHeight - height, span.y));
-    } else {
-      const targetBaselineX = span.x + spanBaselineOffset;
-      x = targetBaselineX - vMetrics.cssBaselineFromTop;
-      y = Math.max(0, Math.min(visualHeight - height, span.y + span.height - height));
-    }
-
-    freshDirectEditIdRef.current = id;
-    onAddAnnotation({
-      id,
-      pageId,
-      type: 'text',
-      x,
-      y,
-      width,
-      height,
-      text: span.text,
-      fontSize: calibratedSize,
-      fontFamily: span.fontFamily,
-      color: ink,
-      align: 'left',
-      bold: span.bold,
-      italic: span.italic,
-      backgroundColor: undefined,
-      textRotation: span.textRotation,
-      baselineOffset: vMetrics.cssBaselineFromTop,
-      lineHeight: vMetrics.lineHeightRatio,
-      originalSpan: {
-        pdfRect: span.pdfRect,
-        visualRect: {
+      if (pdfCanvasRef.current) {
+        const scale = getPdfCanvasScale();
+        const rectVis = {
           x: span.x,
           y: span.y,
           width: span.width,
           height: span.height,
+        };
+        bg = sampleCanvasBackgroundColor(pdfCanvasRef.current, rectVis, scale);
+        ink = sampleCanvasTextColor(pdfCanvasRef.current, rectVis, bg, scale);
+
+        // For any span not yet matched with high confidence (e.g. obfuscated
+        // native PDF font names or unrefined OCR spans), run full 60-font
+        // pixel-level visual matching directly against the rendered canvas.
+        if (!span.fontMatchExact) {
+          const cacheKey = `${pageId}:${span.id}:${span.text}`;
+          let visual = visualMatchCacheRef.current.get(cacheKey);
+          if (!visual) {
+            visual = await matchVisualFontFromCanvasAsync(
+              pdfCanvasRef.current,
+              rectVis,
+              span.text,
+              scale,
+              span.textRotation,
+            );
+            visualMatchCacheRef.current.set(cacheKey, visual);
+          }
+          resolvedFontFamily = visual.fontFamily;
+          resolvedBold = visual.bold;
+          resolvedItalic = visual.italic;
+          visualCalibratedSize = visual.calibratedFontSize;
+          visualCalibratedBaseline = visual.calibratedBaselineOffset;
+          if (span.source === 'ocr' && visual.calibratedText) {
+            resolvedText = visual.calibratedText;
+          }
+        }
+      }
+      const id = uid('smart');
+      const isVertical = span.textRotation === 90 || span.textRotation === 270;
+      const origReadingW = isVertical ? span.height : span.width;
+      const hasPreCalibratedSize =
+        visualCalibratedSize !== undefined ||
+        (span.source === 'ocr' && span.fontMatchExact === true);
+      const baseFontSize = visualCalibratedSize ?? span.fontSize;
+      const calibratedSize = hasPreCalibratedSize
+        ? Math.max(6, Math.round(baseFontSize * 10) / 10)
+        : calibrateInlineFontSize(
+            resolvedText,
+            baseFontSize,
+            origReadingW,
+            resolvedFontFamily,
+            resolvedBold,
+            resolvedItalic,
+          );
+      const vMetrics = measureCssFontVerticalMetrics(
+        resolvedFontFamily,
+        calibratedSize,
+        resolvedBold,
+        resolvedItalic,
+      );
+      const measuredW = measureCssTextWidth(
+        resolvedText,
+        calibratedSize,
+        resolvedFontFamily,
+        resolvedBold,
+        resolvedItalic,
+      );
+      const neededReadingW = Math.max(origReadingW, measuredW + 2);
+      const neededCrossH = Math.max(
+        isVertical ? span.width : span.height,
+        Math.ceil(calibratedSize * vMetrics.lineHeightRatio),
+      );
+      const width = isVertical ? neededCrossH : neededReadingW;
+      const height = isVertical ? neededReadingW : neededCrossH;
+
+      // Lock the CSS first-line typographic baseline onto the exact original glyph baseline
+      const spanBaselineOffset =
+        visualCalibratedBaseline ??
+        span.baselineOffset ??
+        (span.source === 'ocr' ? span.height * 0.76 : calibratedSize * 0.88);
+      let x = span.x;
+      let y = span.y;
+      if (span.textRotation === 0) {
+        if (resolvedAlign === 'center') {
+          const cx = span.x + span.width / 2;
+          x = Math.max(0, Math.min(visualWidth - width, cx - width / 2));
+        } else if (resolvedAlign === 'right') {
+          const right = span.x + span.width;
+          x = Math.max(0, Math.min(visualWidth - width, right - width));
+        } else {
+          x = Math.max(0, Math.min(visualWidth - width, span.x));
+        }
+        y = span.y + spanBaselineOffset - vMetrics.cssBaselineFromTop;
+      } else if (span.textRotation === 180) {
+        x = Math.max(0, Math.min(visualWidth - width, span.x + span.width - width));
+        const targetBaselineY = span.y + span.height - spanBaselineOffset;
+        y = targetBaselineY - (height - vMetrics.cssBaselineFromTop);
+      } else if (span.textRotation === 90) {
+        const targetBaselineX = span.x + span.width - spanBaselineOffset;
+        x = targetBaselineX - (width - vMetrics.cssBaselineFromTop);
+        y = Math.max(0, Math.min(visualHeight - height, span.y));
+      } else {
+        const targetBaselineX = span.x + spanBaselineOffset;
+        x = targetBaselineX - vMetrics.cssBaselineFromTop;
+        y = Math.max(0, Math.min(visualHeight - height, span.y + span.height - height));
+      }
+
+      freshDirectEditIdRef.current = id;
+      onAddAnnotation({
+        id,
+        pageId,
+        type: 'text',
+        x,
+        y,
+        width,
+        height,
+        text: resolvedText,
+        fontSize: calibratedSize,
+        fontFamily: resolvedFontFamily,
+        color: ink,
+        align: resolvedAlign,
+        bold: resolvedBold,
+        italic: resolvedItalic,
+        backgroundColor: undefined,
+        textRotation: span.textRotation,
+        baselineOffset: vMetrics.cssBaselineFromTop,
+        lineHeight: vMetrics.lineHeightRatio,
+        originalSpan: {
+          pdfRect: span.pdfRect,
+          visualRect: {
+            x: span.x,
+            y: span.y,
+            width: span.width,
+            height: span.height,
+          },
+          rawOrigins: span.rawOrigins,
+          maskColor: bg,
+          originalText: resolvedText,
+          source: span.source,
+          matchedFontId: resolvedFontFamily,
         },
-        rawOrigins: span.rawOrigins,
-        maskColor: bg,
-        originalText: span.text,
-        source: span.source,
-        matchedFontId: span.matchedFontId ?? span.fontFamily,
-      },
-    });
-    setEditingTextId(id);
+      });
+      setEditingTextId(id);
+    } finally {
+      if (pendingSpanIdRef.current === span.id) {
+        pendingSpanIdRef.current = null;
+      }
+    }
   };
 
   const handleSurfaceDoubleClick = (e: React.MouseEvent<HTMLDivElement>) => {
@@ -707,7 +769,7 @@ export const AnnotationOverlay: React.FC<AnnotationOverlayProps> = ({
         onSelectAnnotation(target.annotation.id);
         setEditingTextId(target.annotation.id);
       } else {
-        handleSmartSpanClick(target.span);
+        void handleSmartSpanClick(target.span);
       }
       return;
     }
@@ -721,7 +783,7 @@ export const AnnotationOverlay: React.FC<AnnotationOverlayProps> = ({
           onSelectAnnotation(ocrTarget.annotation.id);
           setEditingTextId(ocrTarget.annotation.id);
         } else {
-          handleSmartSpanClick(ocrTarget.span);
+          void handleSmartSpanClick(ocrTarget.span);
         }
       });
     }

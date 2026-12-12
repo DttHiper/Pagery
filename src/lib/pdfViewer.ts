@@ -8,7 +8,14 @@ import {
 import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 import type { FontFamily, PdfBox, Rotation, TextSpanBox } from '../types/pdf';
 import { getCssFontFamily } from './fontCatalog';
-import { classifyVisualFontFromCanvas, matchPdfFontStyle } from './fontMatcher';
+import {
+  classifyVisualFontFromCanvas,
+  detectSpanTextAlignment,
+  ensureAllCatalogFontsLoaded,
+  matchPdfFontStyleDetailed,
+  matchVisualFontFromCanvasAsync,
+  type ResolvedPdfFontMeta,
+} from './fontMatcher';
 import { normalizeRotation, uiPointToPdfPoint } from './pdfCoordinates';
 import type { OcrTextBox } from './platform';
 
@@ -151,6 +158,8 @@ export function buildSmartTextSpans(
   viewportTransform: number[],
   styles?: Record<string, { fontFamily?: string }>,
   resolvedFontNames?: Record<string, string>,
+  resolvedFontMeta?: Record<string, ResolvedPdfFontMeta>,
+  visualWidth?: number,
 ): TextSpanBox[] {
   interface OrientedRun {
     text: string;
@@ -170,6 +179,7 @@ export function buildSmartTextSpans(
     perpBaseline: number;
     baselineOffset: number;
     matchedFontId: FontFamily;
+    fontMatchExact: boolean;
   }
 
   const vpScale = Math.hypot(viewportTransform[0] ?? 1, viewportTransform[1] ?? 0) || 1;
@@ -263,12 +273,13 @@ export function buildSmartTextSpans(
       ratioEntry && ratioEntry.count > 0
         ? ratioEntry.sum / ratioEntry.count
         : undefined;
-    const fontStyle = matchPdfFontStyle(
+    const fontStyle = matchPdfFontStyleDetailed(
       fontKey,
       styles?.[fontKey]?.fontFamily,
       resolvedFontNames?.[fontKey],
       item.str,
       avgRatio,
+      resolvedFontMeta?.[fontKey],
     );
 
     const baselineOffset =
@@ -311,7 +322,9 @@ export function buildSmartTextSpans(
       height: Math.max(4, maxY - minY),
       fontSize,
       textRotation,
-      ...fontStyle,
+      fontFamily: fontStyle.fontFamily,
+      bold: fontStyle.bold,
+      italic: fontStyle.italic,
       pdfRect: {
         x: pMinX,
         y: pMinY,
@@ -324,11 +337,155 @@ export function buildSmartTextSpans(
       perpBaseline,
       baselineOffset,
       matchedFontId: fontStyle.fontFamily,
+      fontMatchExact: fontStyle.exact,
     });
   }
 
+const PDF_SUPERSCRIPT_MAP: Record<string, string> = {
+  '0': '⁰', '1': '¹', '2': '²', '3': '³', '4': '⁴',
+  '5': '⁵', '6': '⁶', '7': '⁷', '8': '⁸', '9': '⁹',
+  '+': '⁺', '-': '⁻', '−': '⁻', '=': '⁼', '(': '⁽', ')': '⁾',
+  n: 'ⁿ', i: 'ⁱ',
+};
+
+const PDF_SUBSCRIPT_MAP: Record<string, string> = {
+  '0': '₀', '1': '₁', '2': '₂', '3': '₃', '4': '₄',
+  '5': '₅', '6': '₆', '7': '₇', '8': '₈', '9': '₉',
+  '+': '₊', '-': '₋', '−': '₋', '=': '₌', '(': '₍', ')': '₎',
+  a: 'ₐ', e: 'ₑ', h: 'ₕ', i: 'ᵢ', j: 'ⱼ', k: 'ₖ', l: 'ₗ',
+  m: 'ₘ', n: 'ₙ', o: 'ₒ', p: 'ₚ', r: 'ᵣ', s: 'ₛ', t: 'ₜ',
+  u: 'ᵤ', v: 'ᵥ', x: 'ₓ',
+};
+
+function mapCharsToScript(text: string, table: Record<string, string>): string | null {
+  const trimmed = text.trim();
+  if (!trimmed || trimmed.length > 4) return null;
+  let out = '';
+  for (const ch of trimmed) {
+    const mapped = table[ch];
+    if (!mapped) return null;
+    out += mapped;
+  }
+  return out;
+}
+
+function attachInlineScriptsAndDiacritics(runs: OrientedRun[]): OrientedRun[] {
+  if (runs.length < 2) return runs;
+  const absorbed = new Uint8Array(runs.length);
+
+  // 1. Attach standalone combining diacritics (e.g. U+0305 combining overline in vector notation "𝑎̅")
+  for (let i = 0; i < runs.length; i += 1) {
+    if (absorbed[i]) continue;
+    const r = runs[i];
+    if (!/^[\u0300-\u036F]+$/.test(r.text.trim())) continue;
+    let bestBase = -1;
+    let bestDist = Infinity;
+    for (let j = 0; j < runs.length; j += 1) {
+      if (i === j || absorbed[j]) continue;
+      const b = runs[j];
+      if (b.textRotation !== r.textRotation) continue;
+      if (Math.abs(b.perpBaseline - r.perpBaseline) > Math.max(4, b.fontSize * 0.45)) continue;
+      const dx = Math.min(Math.abs(r.alongStart - b.alongEnd), Math.abs(r.alongStart - b.alongStart));
+      if (r.alongStart >= b.alongStart - b.fontSize * 0.3 && r.alongStart <= b.alongEnd + b.fontSize * 0.35 && dx < bestDist) {
+        bestDist = dx;
+        bestBase = j;
+      }
+    }
+    if (bestBase >= 0) {
+      const b = runs[bestBase];
+      b.text = `${b.text}${r.text.trim()}`;
+      const newRight = Math.max(b.x + b.width, r.x + r.width);
+      const newBottom = Math.max(b.y + b.height, r.y + r.height);
+      const oldY = b.y;
+      b.x = Math.min(b.x, r.x);
+      b.y = Math.min(b.y, r.y);
+      b.width = newRight - b.x;
+      b.height = newBottom - b.y;
+      if (b.textRotation === 0) b.baselineOffset += oldY - b.y;
+      b.alongEnd = Math.max(b.alongEnd, r.alongEnd);
+      absorbed[i] = 1;
+    }
+  }
+
+  // 2. Attach inline superscript/subscript runs (e.g. "𝑥²", "M₁", "𝑓₁", "(𝑎̅ + 𝑏̅)²")
+  //    while leaving vertically stacked fraction numerators/denominators untouched.
+  for (let i = 0; i < runs.length; i += 1) {
+    if (absorbed[i]) continue;
+    const r = runs[i];
+    const supMapped = mapCharsToScript(r.text, PDF_SUPERSCRIPT_MAP);
+    const subMapped = mapCharsToScript(r.text, PDF_SUBSCRIPT_MAP);
+    if (!supMapped && !subMapped) continue;
+
+    // Find immediately preceding larger base run on the left
+    let bestBase = -1;
+    let bestGap = Infinity;
+    let isSup = false;
+    for (let j = 0; j < runs.length; j += 1) {
+      if (i === j || absorbed[j]) continue;
+      const b = runs[j];
+      if (b.textRotation !== r.textRotation) continue;
+      if (r.fontSize > b.fontSize * 0.85) continue;
+      const gap = r.alongStart - b.alongEnd;
+      if (gap < -b.fontSize * 0.32 || gap > b.fontSize * 0.42) continue;
+      const dPerp = r.perpBaseline - b.perpBaseline;
+      const matchSup = supMapped !== null && dPerp >= b.fontSize * 0.14 && dPerp <= b.fontSize * 0.72;
+      const matchSub = subMapped !== null && dPerp <= -b.fontSize * 0.12 && dPerp >= -b.fontSize * 0.55;
+      if (!matchSup && !matchSub) continue;
+      if (Math.abs(gap) < bestGap) {
+        bestGap = Math.abs(gap);
+        bestBase = j;
+        isSup = matchSup;
+      }
+    }
+    if (bestBase < 0) continue;
+
+    // Exclude stacked fraction parts: if another same-sized run sits directly above or below `r`
+    // at overlapping X without sharing `bestBase`, do not absorb `r` as a script.
+    let hasFractionPartner = false;
+    for (let k = 0; k < runs.length; k += 1) {
+      if (k === i || k === bestBase || absorbed[k]) continue;
+      const o = runs[k];
+      if (o.textRotation !== r.textRotation) continue;
+      const sizeRatio = o.fontSize / Math.max(1, r.fontSize);
+      if (sizeRatio < 0.78 || sizeRatio > 1.28) continue;
+      const overlapX = Math.min(r.alongEnd, o.alongEnd) - Math.max(r.alongStart, o.alongStart);
+      if (overlapX <= 0) continue;
+      const vDist = Math.abs(o.perpBaseline - r.perpBaseline);
+      if (vDist >= r.fontSize * 0.8 && vDist <= r.fontSize * 2.4) {
+        hasFractionPartner = true;
+        break;
+      }
+    }
+    if (hasFractionPartner) continue;
+
+    const b = runs[bestBase];
+    const mapped = isSup ? supMapped! : subMapped!;
+    b.text = `${b.text}${mapped}`;
+    const newRight = Math.max(b.x + b.width, r.x + r.width);
+    const newBottom = Math.max(b.y + b.height, r.y + r.height);
+    const oldY = b.y;
+    b.x = Math.min(b.x, r.x);
+    b.y = Math.min(b.y, r.y);
+    b.width = newRight - b.x;
+    b.height = newBottom - b.y;
+    if (b.textRotation === 0) b.baselineOffset += oldY - b.y;
+    const pRight = Math.max(b.pdfRect.x + b.pdfRect.width, r.pdfRect.x + r.pdfRect.width);
+    const pTop = Math.max(b.pdfRect.y + b.pdfRect.height, r.pdfRect.y + r.pdfRect.height);
+    b.pdfRect.x = Math.min(b.pdfRect.x, r.pdfRect.x);
+    b.pdfRect.y = Math.min(b.pdfRect.y, r.pdfRect.y);
+    b.pdfRect.width = pRight - b.pdfRect.x;
+    b.pdfRect.height = pTop - b.pdfRect.y;
+    b.alongEnd = Math.max(b.alongEnd, r.alongEnd);
+    absorbed[i] = 1;
+  }
+
+  return runs.filter((_, idx) => !absorbed[idx]);
+}
+
+  const normalizedRuns = attachInlineScriptsAndDiacritics(runs);
+
   // Group by orientation, then baseline line, then reading order along that line
-  runs.sort((a, b) => {
+  normalizedRuns.sort((a, b) => {
     if (a.textRotation !== b.textRotation) {
       return a.textRotation - b.textRotation;
     }
@@ -343,7 +500,7 @@ export function buildSmartTextSpans(
     TextSpanBox & { alongEnd: number; perpBaseline: number }
   > = [];
 
-  for (const run of runs) {
+  for (const run of normalizedRuns) {
     const prev = merged[merged.length - 1];
     if (
       prev &&
@@ -430,12 +587,19 @@ export function buildSmartTextSpans(
       source: 'pdf',
       baselineOffset: run.baselineOffset,
       matchedFontId: run.matchedFontId,
+      fontMatchExact: run.fontMatchExact,
       alongEnd: run.alongEnd,
       perpBaseline: run.perpBaseline,
     });
   }
 
-  return merged.map(({ alongEnd: _ae, perpBaseline: _pb, ...span }) => span);
+  const cleaned: TextSpanBox[] = merged.map(({ alongEnd: _ae, perpBaseline: _pb, ...span }) => span);
+  if (visualWidth && visualWidth > 0) {
+    for (const span of cleaned) {
+      span.align = detectSpanTextAlignment(span, cleaned, visualWidth);
+    }
+  }
+  return cleaned;
 }
 
 /**
@@ -447,18 +611,45 @@ export async function extractSmartTextSpans(
   rotation: Rotation,
 ): Promise<TextSpanBox[]> {
   const viewport = page.getViewport({ scale: 1, rotation });
+  // Ensure PDF.js resolves embedded font descriptors into page.commonObjs / page.objs
+  // before inspecting font names (getTextContent alone does not populate commonObjs).
+  await page.getOperatorList().catch(() => undefined);
   const textContent = await page.getTextContent();
   const rawItems: RawTextContentItem[] = [];
   const resolvedFontNames: Record<string, string> = {};
+  const resolvedFontMeta: Record<string, ResolvedPdfFontMeta> = {};
+
+  interface PdfJsFontObj {
+    name?: string;
+    fallbackName?: string;
+    bold?: boolean;
+    black?: boolean;
+    italic?: boolean;
+    isSerifFont?: boolean;
+    isMonospace?: boolean;
+  }
 
   for (const item of textContent.items) {
     if ('str' in item) {
       const fontName = item.fontName;
-      if (fontName && !(fontName in resolvedFontNames)) {
+      if (fontName && !(fontName in resolvedFontMeta)) {
         try {
+          let obj: PdfJsFontObj | null = null;
           if (page.commonObjs.has(fontName)) {
-            const obj = page.commonObjs.get(fontName) as { name?: string } | null;
-            if (obj?.name) resolvedFontNames[fontName] = obj.name;
+            obj = page.commonObjs.get(fontName) as PdfJsFontObj | null;
+          } else if (page.objs.has(fontName)) {
+            obj = page.objs.get(fontName) as PdfJsFontObj | null;
+          }
+          if (obj) {
+            if (obj.name) resolvedFontNames[fontName] = obj.name;
+            resolvedFontMeta[fontName] = {
+              name: obj.name,
+              fallbackName: obj.fallbackName,
+              bold: Boolean(obj.bold || obj.black),
+              italic: Boolean(obj.italic),
+              isSerifFont: Boolean(obj.isSerifFont),
+              isMonospace: Boolean(obj.isMonospace),
+            };
           }
         } catch {
           // ignore unresolved font objects
@@ -478,6 +669,8 @@ export async function extractSmartTextSpans(
     viewport.transform,
     textContent.styles as Record<string, { fontFamily?: string }> | undefined,
     resolvedFontNames,
+    resolvedFontMeta,
+    viewport.width,
   );
 }
 
@@ -564,7 +757,7 @@ export function refineOcrSpansWithCanvas(
   const scaleX = canvas.width / Math.max(1, visualWidth);
   const scaleY = canvas.height / Math.max(1, visualHeight);
 
-  return baseSpans.map((span) => {
+  const refined = baseSpans.map((span) => {
     const padX = Math.max(2, Math.round(span.height * 0.14 * scaleX));
     const padY = Math.max(2, Math.round(span.height * 0.16 * scaleY));
     const sx0 = Math.max(0, Math.floor(span.x * scaleX) - padX);
@@ -691,6 +884,7 @@ export function refineOcrSpansWithCanvas(
       baselineOffset,
       fontFamily: visualFont.fontFamily,
       matchedFontId: visualFont.fontFamily,
+      fontMatchExact: false,
       bold: visualFont.bold,
       italic: visualFont.italic,
       pdfRect: {
@@ -701,6 +895,57 @@ export function refineOcrSpansWithCanvas(
       },
     };
   });
+  for (const span of refined) {
+    span.align = detectSpanTextAlignment(span, refined, visualWidth);
+  }
+  return refined;
+}
+
+/**
+ * Runs full 60-font pixel-level visual font, style, exact size, baseline, and
+ * small-caps casing calibration on OCR spans using the high-resolution OCR
+ * canvas so clicking any span is instant and zoom-independent.
+ */
+export async function refineOcrSpansVisualFontsAsync(
+  spans: ReadonlyArray<TextSpanBox>,
+  canvas: HTMLCanvasElement,
+  visualWidth: number,
+  visualHeight: number,
+): Promise<TextSpanBox[]> {
+  if (spans.length === 0 || canvas.width <= 0 || canvas.height <= 0) {
+    return [...spans];
+  }
+  await ensureAllCatalogFontsLoaded();
+  const scale = {
+    scaleX: canvas.width / Math.max(1, visualWidth),
+    scaleY: canvas.height / Math.max(1, visualHeight),
+  };
+  const out: TextSpanBox[] = [];
+  for (const span of spans) {
+    try {
+      const visual = await matchVisualFontFromCanvasAsync(
+        canvas,
+        { x: span.x, y: span.y, width: span.width, height: span.height },
+        span.text,
+        scale,
+        span.textRotation,
+      );
+      out.push({
+        ...span,
+        text: visual.calibratedText ?? span.text,
+        fontFamily: visual.fontFamily,
+        matchedFontId: visual.fontFamily,
+        fontMatchExact: true,
+        bold: visual.bold,
+        italic: visual.italic,
+        fontSize: visual.calibratedFontSize ?? span.fontSize,
+        baselineOffset: visual.calibratedBaselineOffset ?? span.baselineOffset,
+      });
+    } catch {
+      out.push(span);
+    }
+  }
+  return out;
 }
 
 /**

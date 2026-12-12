@@ -8,8 +8,10 @@ import {
   enforceSmoothCanvasContext,
   extractSmartTextSpans,
   mergeNonOverlappingOcrSpans,
+  refineOcrSpansVisualFontsAsync,
   refineOcrSpansWithCanvas,
 } from '../lib/pdfViewer';
+import { ensureAllCatalogFontsLoaded } from '../lib/fontMatcher';
 import { enhanceOcrBoxesWithCanvas } from '../lib/mathOcrEngine';
 import { isTauriEnv, ocrPageImage } from '../lib/platform';
 import type {
@@ -145,6 +147,13 @@ export const PageCanvas: React.FC<PageCanvasProps> = ({
   const cssHeight = visual.height * zoom;
   const pageIdentity = `${page.sourceId}:${page.sourcePageIndex}:${effRot}`;
 
+  // Pre-warm all 60 bundled local fonts in browser cache so visual font matching on click is instant
+  useEffect(() => {
+    if (proxy) {
+      void ensureAllCatalogFontsLoaded();
+    }
+  }, [proxy]);
+
   // Track proximity to viewport so auto-OCR only runs for visible / nearby pages
   useEffect(() => {
     const el = wrapperRef.current;
@@ -275,13 +284,19 @@ export const PageCanvas: React.FC<PageCanvasProps> = ({
             osBoxes,
             ocrPageImage,
           );
-          const ocrSpans = refineOcrSpansWithCanvas(
+          const baseOcrSpans = refineOcrSpansWithCanvas(
             enhancedBoxes,
             sourceCanvas,
             visual.width,
             visual.height,
             page.cropBox,
             effRot,
+          );
+          const ocrSpans = await refineOcrSpansVisualFontsAsync(
+            baseOcrSpans,
+            sourceCanvas,
+            visual.width,
+            visual.height,
           );
           cacheOcrSpans(pageIdentity, ocrSpans);
           const merged = mergeNonOverlappingOcrSpans(nativeSpansRef.current, ocrSpans);

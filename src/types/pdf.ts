@@ -236,6 +236,7 @@ export interface TextSpanBox {
   fontSize: number;
   textRotation: Rotation;
   fontFamily: FontFamily;
+  align?: TextAlign;
   bold: boolean;
   italic: boolean;
   pdfRect: PdfBox;
@@ -243,6 +244,7 @@ export interface TextSpanBox {
   source?: 'pdf' | 'ocr';
   baselineOffset?: number;
   matchedFontId?: FontFamily;
+  fontMatchExact?: boolean;
 }
 
 export type ShapeVariant = 'rect' | 'line' | 'arrow' | 'whiteout';

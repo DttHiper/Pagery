@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   AlignCenter,
   AlignLeft,
@@ -6,7 +6,9 @@ import {
   Bold,
   Italic,
   Loader2,
+  Minus,
   PenLine,
+  Plus,
   ScanText,
   Trash2,
 } from 'lucide-react';
@@ -157,6 +159,134 @@ const RangeRow: React.FC<RangeRowProps> = ({
   </div>
 );
 
+const FONT_SIZE_MIN = 6;
+const FONT_SIZE_SLIDER_MAX = 144;
+const FONT_SIZE_ABS_MAX = 400;
+
+function clampFontSize(val: number): number {
+  if (!Number.isFinite(val)) return 14;
+  return Math.round(Math.max(FONT_SIZE_MIN, Math.min(FONT_SIZE_ABS_MAX, val)) * 10) / 10;
+}
+
+interface FontSizeControlProps {
+  label: string;
+  value: number;
+  onChange: (next: number) => void;
+}
+
+const FontSizeControl: React.FC<FontSizeControlProps> = ({ label, value, onChange }) => {
+  const displayVal = clampFontSize(value);
+  const [draft, setDraft] = useState<string>(String(displayVal));
+  const [focused, setFocused] = useState(false);
+
+  useEffect(() => {
+    if (!focused) {
+      setDraft(String(displayVal));
+    }
+  }, [displayVal, focused]);
+
+  const commitDraft = (raw: string) => {
+    const parsed = parseFloat(raw.replace(',', '.'));
+    if (Number.isFinite(parsed)) {
+      const clamped = clampFontSize(parsed);
+      onChange(clamped);
+      setDraft(String(clamped));
+    } else {
+      setDraft(String(displayVal));
+    }
+  };
+
+  const sliderVal = Math.min(FONT_SIZE_SLIDER_MAX, Math.max(FONT_SIZE_MIN, displayVal));
+
+  return (
+    <div>
+      <div className="mb-2 flex items-center justify-between gap-2">
+        <span className="text-[12px] text-[var(--pg-text-muted)]">{label}</span>
+        <div className="inline-flex h-7 items-center rounded-[8px] border border-[var(--pg-border)] bg-[var(--pg-raised)] p-0.5">
+          <button
+            type="button"
+            onClick={() => onChange(clampFontSize(displayVal - 1))}
+            disabled={displayVal <= FONT_SIZE_MIN}
+            aria-label={`${label} -`}
+            className="inline-flex h-6 w-6 items-center justify-center rounded-[6px] text-[var(--pg-text-muted)] transition-[background-color,color] duration-150 hover:bg-[var(--pg-surface)] hover:text-[var(--pg-text-primary)] disabled:opacity-40"
+          >
+            <Minus className="h-3 w-3" strokeWidth={1.75} />
+          </button>
+          <input
+            type="text"
+            inputMode="decimal"
+            value={draft}
+            aria-label={label}
+            onFocus={(e) => {
+              setFocused(true);
+              e.currentTarget.select();
+            }}
+            onChange={(e) => setDraft(e.target.value)}
+            onBlur={() => {
+              setFocused(false);
+              commitDraft(draft);
+            }}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') {
+                commitDraft(draft);
+                e.currentTarget.blur();
+              } else if (e.key === 'Escape') {
+                setDraft(String(displayVal));
+                e.currentTarget.blur();
+              } else if (e.key === 'ArrowUp') {
+                e.preventDefault();
+                const next = clampFontSize(displayVal + (e.shiftKey ? 5 : 1));
+                onChange(next);
+                setDraft(String(next));
+              } else if (e.key === 'ArrowDown') {
+                e.preventDefault();
+                const next = clampFontSize(displayVal - (e.shiftKey ? 5 : 1));
+                onChange(next);
+                setDraft(String(next));
+              }
+            }}
+            className="w-11 bg-transparent text-center text-[12px] text-[var(--pg-text-primary)] tabular-nums outline-none"
+            style={{ fontFamily: 'var(--pg-font-mono)' }}
+          />
+          <span
+            className="pr-1 text-[11px] text-[var(--pg-text-muted)]"
+            style={{ fontFamily: 'var(--pg-font-mono)' }}
+          >
+            px
+          </span>
+          <button
+            type="button"
+            onClick={() => onChange(clampFontSize(displayVal + 1))}
+            disabled={displayVal >= FONT_SIZE_ABS_MAX}
+            aria-label={`${label} +`}
+            className="inline-flex h-6 w-6 items-center justify-center rounded-[6px] text-[var(--pg-text-muted)] transition-[background-color,color] duration-150 hover:bg-[var(--pg-surface)] hover:text-[var(--pg-text-primary)] disabled:opacity-40"
+          >
+            <Plus className="h-3 w-3" strokeWidth={1.75} />
+          </button>
+        </div>
+      </div>
+      <input
+        type="range"
+        min={FONT_SIZE_MIN}
+        max={FONT_SIZE_SLIDER_MAX}
+        step={0.5}
+        value={sliderVal}
+        aria-label={label}
+        aria-valuetext={`${displayVal} px`}
+        onChange={(e) => onChange(clampFontSize(parseFloat(e.target.value)))}
+        className="pg-slider"
+        style={
+          {
+            '--attr-min': FONT_SIZE_MIN,
+            '--attr-max': FONT_SIZE_SLIDER_MAX,
+            '--control-value': sliderVal,
+          } as React.CSSProperties
+        }
+      />
+    </div>
+  );
+};
+
 export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
   activeTool,
   shapeVariant,
@@ -208,12 +338,9 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
         onChange={(nextFont) => onChange({ fontFamily: nextFont })}
       />
 
-      <RangeRow
+      <FontSizeControl
         label={t('properties.fontSize')}
-        min={6}
-        max={Math.max(96, Math.ceil((fontSize * 1.5) / 4) * 4)}
         value={fontSize}
-        display={`${Math.round(fontSize * 10) / 10} px`}
         onChange={(next) => onChange({ fontSize: next })}
       />
 

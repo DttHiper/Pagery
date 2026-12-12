@@ -15,7 +15,7 @@ import { ToolRail } from './components/ToolRail';
 import { TopToolbar } from './components/TopToolbar';
 import { UpdateModal, type UpdateProgress } from './components/UpdateModal';
 import { WelcomeScreen } from './components/WelcomeScreen';
-import { normalizeRotation } from './lib/pdfCoordinates';
+import { getVisualPageSize, normalizeRotation } from './lib/pdfCoordinates';
 import { computeStepZoom } from './lib/zoomUtils';
 import {
   exportCompressedPdf,
@@ -29,6 +29,7 @@ import {
   extractPagesMetadata,
   loadPdfProxy,
   measureCssFontVerticalMetrics,
+  measureCssTextWidth,
 } from './lib/pdfViewer';
 import { getCssFontFamily } from './lib/fontCatalog';
 import {
@@ -954,6 +955,38 @@ const PageryWorkspace: React.FC = () => {
                       selectedAnnotation.height,
                       Math.ceil(nextSize * nextMetrics.lineHeightRatio),
                     );
+                    if (!selectedAnnotation.text.includes('\n')) {
+                      const nextW = Math.ceil(
+                        measureCssTextWidth(
+                          selectedAnnotation.text,
+                          nextSize,
+                          nextFam,
+                          nextBold,
+                          nextItalic,
+                        ) + 4,
+                      );
+                      if (nextW > selectedAnnotation.width) {
+                        const pageObj = docState.present.pages.find(
+                          (pg) => pg.id === selectedAnnotation.pageId,
+                        );
+                        const pageVisW = pageObj
+                          ? getVisualPageSize(
+                              pageObj.cropBox,
+                              normalizeRotation(pageObj.originalRotation + pageObj.extraRotation),
+                            ).width
+                          : Infinity;
+                        const clampedW = Math.min(pageVisW, nextW);
+                        extra.width = clampedW;
+                        const nextAlign = tp.align ?? selectedAnnotation.align;
+                        if (nextAlign === 'center') {
+                          const cx = selectedAnnotation.x + selectedAnnotation.width / 2;
+                          extra.x = Math.max(0, Math.min(pageVisW - clampedW, cx - clampedW / 2));
+                        } else if (nextAlign === 'right') {
+                          const rEdge = selectedAnnotation.x + selectedAnnotation.width;
+                          extra.x = Math.max(0, Math.min(pageVisW - clampedW, rEdge - clampedW));
+                        }
+                      }
+                    }
                   } else if (rot === 180) {
                     extra.y = selectedAnnotation.y + deltaBase;
                   } else if (rot === 90) {

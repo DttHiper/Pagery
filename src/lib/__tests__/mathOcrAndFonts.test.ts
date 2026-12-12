@@ -11,11 +11,23 @@ import {
   normalizeFontId,
   resolveFontDefinition,
 } from '../fontCatalog';
-import { matchPdfFontStyle } from '../fontMatcher';
+import {
+  computeSoftNcc,
+  detectSpanTextAlignment,
+  extractContinuousInkMap,
+  isMathDominantText,
+  matchPdfFontStyle,
+  matchPdfFontStyleDetailed,
+  resampleGrid,
+  segmentInkWords,
+  softBlurGrid,
+} from '../fontMatcher';
+import { buildSmartTextSpans, extractSmartTextSpans } from '../pdfViewer';
 import {
   detectVisualTextLinesFromImageData,
   isGarbledMathOcrText,
   recognizeMathLineFromImageData,
+  repairMixedMathOcrText,
   type GlyphTemplate,
 } from '../mathOcrEngine';
 import { exportDocumentToPdf } from '../pdfExporter';
@@ -166,6 +178,205 @@ describe('60-font studio catalog & automatic font matching', () => {
       bold: false,
       italic: false,
     });
+    // Cinzel & popular design/slide font aliases
+    expect(matchPdfFontStyleDetailed('g_d0_f1', 'sans-serif', 'ABCDEF+Cinzel-Bold')).toEqual({
+      fontFamily: 'cinzel',
+      bold: true,
+      italic: false,
+      exact: true,
+    });
+    expect(matchPdfFontStyleDetailed('g_d0_f2', 'serif', 'TrajanPro-Bold')).toEqual({
+      fontFamily: 'cinzel',
+      bold: true,
+      italic: false,
+      exact: true,
+    });
+    expect(matchPdfFontStyleDetailed('g_d0_f3', 'sans-serif', 'HelveticaNeue-Bold')).toEqual({
+      fontFamily: 'inter',
+      bold: true,
+      italic: false,
+      exact: true,
+    });
+    expect(matchPdfFontStyleDetailed('g_d0_f4', 'serif', 'AdobeGaramondPro-Italic')).toEqual({
+      fontFamily: 'eb-garamond',
+      bold: false,
+      italic: true,
+      exact: true,
+    });
+    // Obfuscated/generic names must NOT false-positive on short aliases and must set exact=false
+    const obfuscated = matchPdfFontStyleDetailed('g_d0_f9', 'sans-serif', 'EncodingPostScript0');
+    expect(obfuscated.exact).toBe(false);
+    expect(obfuscated.fontFamily).not.toBe('ibm-plex-sans');
+    expect(obfuscated.fontFamily).not.toBe('great-vibes');
+  });
+
+  it('extracts embedded Cinzel, Playfair Display, JetBrains Mono & Inter directly from native PDFs via getOperatorList + commonObjs', async () => {
+    const doc = await PDFDocument.create();
+    doc.registerFontkit(fontkit);
+    const page = doc.addPage([800, 600]);
+
+    const cinzelBold = await doc.embedFont(
+      fs.readFileSync(path.join(FONTS_DIR, 'catalog/cinzel-bold.ttf')),
+      { subset: true },
+    );
+    const playfair = await doc.embedFont(
+      fs.readFileSync(path.join(FONTS_DIR, 'catalog/playfair-display-regular.ttf')),
+      { subset: true },
+    );
+    const jbMono = await doc.embedFont(
+      fs.readFileSync(path.join(FONTS_DIR, 'catalog/jetbrains-mono-regular.ttf')),
+      { subset: true },
+    );
+
+    page.drawText('EQUIVALENT FORM: FORWARD STEP PARAMETER', {
+      x: 40,
+      y: 500,
+      size: 24,
+      font: cinzelBold,
+    });
+    page.drawText('Editorial Heading Sample', {
+      x: 40,
+      y: 420,
+      size: 22,
+      font: playfair,
+    });
+    page.drawText('const epsilon = 0.001;', {
+      x: 40,
+      y: 340,
+      size: 16,
+      font: jbMono,
+    });
+
+    const bytes = await doc.save();
+    const proxy = await pdfjs.getDocument({ data: bytes.slice(), verbosity: 0 }).promise;
+    const pdfPage = await proxy.getPage(1);
+    const spans = await extractSmartTextSpans(pdfPage as unknown as Parameters<typeof extractSmartTextSpans>[0], 0);
+
+    const cinzelSpan = spans.find((s) => s.text.includes('EQUIVALENT'));
+    expect(cinzelSpan).toBeDefined();
+    expect(cinzelSpan!.fontFamily).toBe('cinzel');
+    expect(cinzelSpan!.bold).toBe(true);
+    expect(cinzelSpan!.fontMatchExact).toBe(true);
+
+    const playfairSpan = spans.find((s) => s.text.includes('Editorial'));
+    expect(playfairSpan).toBeDefined();
+    expect(playfairSpan!.fontFamily).toBe('playfair-display');
+    expect(playfairSpan!.fontMatchExact).toBe(true);
+
+    const monoSpan = spans.find((s) => s.text.includes('epsilon'));
+    expect(monoSpan).toBeDefined();
+    expect(monoSpan!.fontFamily).toBe('jetbrains-mono');
+    expect(monoSpan!.fontMatchExact).toBe(true);
+  });
+
+  it('extracts continuous ink maps on light & dark slides, segments words cleanly, and ranks identical glyph shapes highest via soft NCC', () => {
+    // Dark navy slide with bright white text (like cover slides)
+    const W = 240;
+    const H = 60;
+    const darkSlide = makeRgbaCanvas(W, H, [15, 23, 42]);
+    // Word 1: x=16..76
+    fillRect(darkSlide, W, H, 16, 14, 10, 32, [245, 248, 255]);
+    fillRect(darkSlide, W, H, 32, 14, 10, 32, [245, 248, 255]);
+    fillRect(darkSlide, W, H, 48, 14, 24, 8, [245, 248, 255]);
+    // Word 2 (after 24px space): x=100..180
+    fillRect(darkSlide, W, H, 100, 14, 10, 32, [245, 248, 255]);
+    fillRect(darkSlide, W, H, 118, 14, 28, 8, [245, 248, 255]);
+    fillRect(darkSlide, W, H, 118, 38, 28, 8, [245, 248, 255]);
+
+    const inkMap = extractContinuousInkMap(darkSlide, W, H);
+    expect(inkMap.inkPixels).toBeGreaterThan(200);
+    const words = segmentInkWords(inkMap);
+    expect(words).toHaveLength(2);
+    expect(words[0].x).toBe(16);
+    expect(words[1].x).toBe(100);
+
+    // Compare soft NCC: exact match (with 1px jitter) vs mismatched shape
+    const gW = 32;
+    const gH = 24;
+    const base = resampleGrid(inkMap.ink, W, words[0].x, words[0].y, words[0].width, words[0].height, gW, gH);
+    const blurredTarget = softBlurGrid(base, gW, gH);
+    let mean = 0;
+    for (let i = 0; i < blurredTarget.length; i += 1) mean += blurredTarget[i];
+    mean /= blurredTarget.length;
+    let sq = 0;
+    for (let i = 0; i < blurredTarget.length; i += 1) {
+      const d = blurredTarget[i] - mean;
+      sq += d * d;
+    }
+    const target = {
+      blurred: blurredTarget,
+      mean,
+      norm: Math.sqrt(sq) || 1,
+      width: gW,
+      height: gH,
+      aspect: words[0].width / words[0].height,
+      density: 0.3,
+    };
+
+    const other = resampleGrid(inkMap.ink, W, words[1].x, words[1].y, words[1].width, words[1].height, gW, gH);
+    const nccSame = computeSoftNcc(target, blurredTarget);
+    const nccDiff = computeSoftNcc(target, softBlurGrid(other, gW, gH));
+    expect(nccSame).toBeGreaterThan(0.99);
+    expect(nccSame - nccDiff).toBeGreaterThan(0.3);
+  });
+
+  it('automatically detects left, center, and right alignment from sibling axes and page symmetry', () => {
+    const pageW = 2560;
+    // Page 8 centered summary slide
+    const centeredSpans = [
+      { id: 'eyebrow', x: 1023, y: 372, width: 506, height: 34, fontSize: 29 },
+      { id: 'title', x: 572, y: 449, width: 1415, height: 101, fontSize: 79 },
+      { id: 'p1', x: 528, y: 971, width: 1503, height: 41, fontSize: 36 },
+      { id: 'p2', x: 640, y: 1024, width: 1280, height: 41, fontSize: 36 },
+    ];
+    for (const s of centeredSpans) {
+      expect(detectSpanTextAlignment(s, centeredSpans, pageW)).toBe('center');
+    }
+
+    // Left-aligned card paragraph (Page 2)
+    const leftSpans = [
+      { id: 'h', x: 212, y: 961, width: 328, height: 44, fontSize: 35 },
+      { id: 'l1', x: 212, y: 1027, width: 927, height: 41, fontSize: 34 },
+      { id: 'l2', x: 212, y: 1068, width: 391, height: 41, fontSize: 34 },
+    ];
+    for (const s of leftSpans) {
+      expect(detectSpanTextAlignment(s, leftSpans, pageW)).toBe('left');
+    }
+
+    // Right-aligned invoice date / signature block
+    const rightSpans = [
+      { id: 'r1', x: 2000, y: 120, width: 360, height: 32, fontSize: 26 },
+      { id: 'r2', x: 2120, y: 162, width: 240, height: 32, fontSize: 26 },
+    ];
+    for (const s of rightSpans) {
+      expect(detectSpanTextAlignment(s, rightSpans, pageW)).toBe('right');
+    }
+  });
+
+  it('distinguishes math-dominant equations from headings/prose containing a single arrow, and trims adjacent-line ink bleed', () => {
+    expect(isMathDominantText('PROOF OF NECESSITY (B ⟹ A)')).toBe(false);
+    expect(isMathDominantText('A ⟹ B: A is sufficient for B (Sufficiency)')).toBe(false);
+    expect(isMathDominantText('∀ ε > 0, ∃ N(ε) : ∀ n, m > N ⟹ |xₙ - xₘ| < ε')).toBe(true);
+    expect(isMathDominantText('|xₙ - xₘ| < ε')).toBe(true);
+
+    // Adjacent line bleed test: 2 words at y=6..26 plus intruder ascender pixels at bottom y=32..37
+    const W = 200;
+    const H = 38;
+    const img = makeRgbaCanvas(W, H, [255, 255, 255]);
+    // Word 1: x=10..70, y=6..26
+    fillRect(img, W, H, 10, 6, 12, 20, [20, 20, 20]);
+    fillRect(img, W, H, 26, 10, 44, 16, [20, 20, 20]);
+    // Word 2: x=90..160, y=6..26
+    fillRect(img, W, H, 90, 6, 12, 20, [20, 20, 20]);
+    fillRect(img, W, H, 106, 10, 54, 16, [20, 20, 20]);
+    // Intruder line below touching bottom border y=32..37 across the inter-word gap
+    fillRect(img, W, H, 10, 32, 130, 6, [20, 20, 20]);
+
+    const map = extractContinuousInkMap(img, W, H);
+    const words = segmentInkWords(map, 2);
+    expect(words).toHaveLength(2);
+    expect(words[0].height).toBeLessThanOrEqual(22);
+    expect(words[1].height).toBeLessThanOrEqual(22);
   });
 });
 
@@ -186,6 +397,61 @@ describe('offline math OCR & visual line recovery', () => {
     expect(
       isGarbledMathOcrText('Türkçe açıklama metni: her sayı dizisi yakınsaktır.'),
     ).toBe(false);
+    expect(
+      isGarbledMathOcrText('A → B: A is sufficient for B (Sufficiency)'),
+    ).toBe(false);
+    expect(
+      isGarbledMathOcrText('PROOF OF NECESSITY (B → A)'),
+    ).toBe(false);
+  });
+
+  it('repairs mixed prose + math OCR lines without corrupting English words', () => {
+    expect(repairMixedMathOcrText('Cauchy Criterion: IXn - Xml < &')).toBe(
+      'Cauchy Criterion: |xₙ - xₘ| < ε',
+    );
+    expect(
+      repairMixedMathOcrText('Let {x} converge to a: V n, m > N → Ixn - al < €/2 and Ixm - al < €/2'),
+    ).toBe('Let {xₙ} converge to a: ∀ n, m > N → |xₙ - a| < ε/2 and |xₘ - a| < ε/2');
+    expect(
+      repairMixedMathOcrText('Ixn - Xml < €/2 + €/2 = € Condition A holds v'),
+    ).toBe('|xₙ - xₘ| < ε/2 + ε/2 = ε Condition A holds ✓');
+    expect(
+      repairMixedMathOcrText('Fix index m: Xm - & < Xn < Xm + & (V n > N)'),
+    ).toBe('Fix index m: xₘ - ε < xₙ < xₘ + ε (∀ n > N)');
+    expect(
+      repairMixedMathOcrText('For n, nk > N: Ixn - Xnk < & and |Xnk - al < &'),
+    ).toBe('For n, nₖ > N: |xₙ - xₙₖ| < ε and |xₙₖ - a| < ε');
+  });
+
+  it('merges inline superscripts, subscripts, and combining overlines in native PDFs while leaving fractions intact', () => {
+    const vpTransform = [1, 0, 0, -1, 0, 800];
+    const items = [
+      // "𝑥² + 5𝑦² = 20" (superscript '2' runs at y=151.7 vs base y=147.3)
+      { str: '𝑥', transform: [12, 0, 0, 12, 100, 147.3], width: 6.5, height: 12, fontName: 'f_math' },
+      { str: '2', transform: [8.5, 0, 0, 8.5, 106.5, 151.7], width: 4.5, height: 8.5, fontName: 'f_math' },
+      { str: '+ 5𝑦', transform: [12, 0, 0, 12, 114, 147.3], width: 22, height: 12, fontName: 'f_math' },
+      { str: '2', transform: [8.5, 0, 0, 8.5, 136, 151.7], width: 4.5, height: 8.5, fontName: 'f_math' },
+      { str: '= 20', transform: [12, 0, 0, 12, 144, 147.3], width: 22, height: 12, fontName: 'f_math' },
+      // Subscripts: "M₁(2; 1), M₂(5; 3)"
+      { str: 'M', transform: [12, 0, 0, 12, 100, 200], width: 10, height: 12, fontName: 'f_text' },
+      { str: '1', transform: [8, 0, 0, 8, 110, 197], width: 4, height: 8, fontName: 'f_text' },
+      { str: '(2; 1), M', transform: [12, 0, 0, 12, 114, 200], width: 42, height: 12, fontName: 'f_text' },
+      { str: '2', transform: [8, 0, 0, 8, 156, 197], width: 4, height: 8, fontName: 'f_text' },
+      { str: '(5; 3)', transform: [12, 0, 0, 12, 160, 200], width: 24, height: 12, fontName: 'f_text' },
+      // Combining overline vector: "(𝑎̅ + 𝑏̅)²"
+      { str: '(𝑎', transform: [12, 0, 0, 12, 100, 250], width: 10, height: 12, fontName: 'f_math' },
+      { str: '̅', transform: [12, 0, 0, 12, 106, 250], width: 4, height: 12, fontName: 'f_math' },
+      { str: ' + 𝑏', transform: [12, 0, 0, 12, 112, 250], width: 18, height: 12, fontName: 'f_math' },
+      { str: '̅', transform: [12, 0, 0, 12, 126, 250], width: 4, height: 12, fontName: 'f_math' },
+      { str: ')', transform: [12, 0, 0, 12, 131, 250], width: 4.5, height: 12, fontName: 'f_math' },
+      { str: '2', transform: [8.5, 0, 0, 8.5, 136, 254.5], width: 4.5, height: 8.5, fontName: 'f_math' },
+    ];
+    const resolvedNames = { f_math: 'ABCDEE+Cambria Math', f_text: 'Times New Roman' };
+    const spans = buildSmartTextSpans(items, vpTransform, undefined, resolvedNames, undefined, 595);
+    const texts = spans.map((s) => s.text);
+    expect(texts).toContain('𝑥² + 5𝑦² = 20');
+    expect(texts).toContain('M₁(2; 1), M₂(5; 3)');
+    expect(texts).toContain('(𝑎̅ + 𝑏̅)²');
   });
 
   it('detects visual text/equation lines while ignoring long thin card borders', () => {

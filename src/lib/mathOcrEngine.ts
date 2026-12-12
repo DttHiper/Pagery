@@ -84,6 +84,7 @@ const MATH_VOCAB = [
 ];
 
 const TEMPLATE_FONTS = [
+  '700 44px "JetBrains Mono", "Noto Sans Math", monospace',
   '500 44px "JetBrains Mono", "Noto Sans Math", monospace',
   '400 44px "Noto Sans Math", "STIX Two Math", sans-serif',
   '400 44px "STIX Two Math", "STIX Two Text", serif',
@@ -179,40 +180,107 @@ function getBrowserGlyphAtlas(): GlyphTemplate[] {
   return atlas;
 }
 
+const OCR_GARBLE_WORD_RE = /^(?:IXn|IXm|IXnk|Xml|xml|Xnk|Xn|Xm|dtux|drux|UXI)$/i;
+const COMMON_SHORT_PROSE_RE = /\b(?:For|Let|Fix|and|lim|max|min|all|are|the|with|from|where|since)\b/g;
+
+function countRealProseWords(trimmed: string): number {
+  const words = trimmed.match(/[A-Za-zÀ-ÖØ-öø-ÿğşçıİöüĞŞÇÖÜ]{4,}/g) ?? [];
+  const longProse = words.filter((w) => !OCR_GARBLE_WORD_RE.test(w)).length;
+  const shortProse = (trimmed.match(COMMON_SHORT_PROSE_RE) ?? []).length;
+  return longProse + shortProse;
+}
+
 /**
  * Returns true when an OS OCR string shows unmistakable garbled math-formula
  * signatures (e.g. "V E > O, E N(E) : V n, I > N -> IXn - Xml <E") while
- * never triggering on normal English or Turkish prose sentences.
+ * never triggering on clean English or Turkish prose sentences.
  */
 export function isGarbledMathOcrText(text: string): boolean {
   const trimmed = text.trim();
   if (trimmed.length < 4) return false;
 
-  // Count real dictionary-like prose words (4+ alphabetic chars, excluding known OCR garble "Xml")
-  const words = trimmed.match(/[A-Za-zÀ-ÖØ-öø-ÿğşçıİöüĞŞÇÖÜ]{4,}/g) ?? [];
-  const proseWords = words.filter((w) => !/^(?:IXn|Xml|dtux|drux|UXI)$/i.test(w));
-  if (proseWords.length >= 3) return false;
+  const proseCount = countRealProseWords(trimmed);
 
-  // Strong math-formula / garble indicators
+  // Classic Vision quantifier / epsilon / absolute-value garbles (actual OCR errors, NOT clean arrows)
+  const hasActualGarble =
+    /\b[VE]\s*[A-Za-z0-9ε&€]\s*[<>]/.test(trimmed) ||
+    /\bV\s+[a-z]\s*[,>]/i.test(trimmed) ||
+    /\bN\s*\(\s*[E3ε&€]\s*\)/.test(trimmed) ||
+    /[I1[]X[nm]/i.test(trimmed) ||
+    /[Xxn][nm]l\b/i.test(trimmed) ||
+    /[|I1][a-z]{1,2}\s*-\s*[a-z]{1,2}l\b/i.test(trimmed) ||
+    /[<>≤≥=]\s*[&€](?:\b|\/|$)/.test(trimmed) ||
+    /[&€]\s*[<>≤≥=+\-/]/.test(trimmed) ||
+    /\b2g\b/.test(trimmed) ||
+    /\{x\]/.test(trimmed);
+
+  if (hasActualGarble) return true;
+
+  // Clean prose with 2+ real words and no actual garble is NEVER garbled
+  if (proseCount >= 2) return false;
+
+  // Pure standalone formula lines (0 prose words) with heavy math operators
   const mathOps = (trimmed.match(/[<>≤≥=≠≈+|→←⇒⟹∀∃∈∉⊂⊆∑∏∫√∞:]/g) ?? []).length;
   const shortTokens = trimmed
     .split(/\s+/)
     .filter((tok) => tok.length >= 1 && tok.length <= 3).length;
 
-  // Classic Vision quantifier / epsilon / absolute-value garbles
-  const hasClassicGarble =
-    /\b[VE]\s*[A-Za-z0-9ε]\s*[<>]/.test(trimmed) ||
-    /\bN\s*\(\s*[E3ε]\s*\)/.test(trimmed) ||
-    /IX[a-z]/i.test(trimmed) ||
-    /X[a-z]l\b/i.test(trimmed) ||
-    /->|→|=>/.test(trimmed) ||
-    /[∀∃ε⟹]/.test(trimmed);
-
-  if (hasClassicGarble && mathOps >= 2) return true;
-  if (mathOps >= 3 && shortTokens >= 5 && proseWords.length <= 1) return true;
-  if (mathOps >= 4 && proseWords.length === 0) return true;
+  if (proseCount === 0 && mathOps >= 3 && shortTokens >= 4) return true;
+  if (proseCount === 0 && mathOps >= 4) return true;
 
   return false;
+}
+
+/**
+ * Surgical text-level repair for mixed prose + math OCR lines where OS OCR
+ * already recognized English/Turkish words cleanly (e.g. "Cauchy Criterion:",
+ * "Condition A holds", "Fix index m:") so we fix only the garbled math tokens
+ * without destroying the surrounding prose words.
+ */
+export function repairMixedMathOcrText(text: string): string {
+  let s = text.trim();
+  if (!s) return s;
+
+  // 1. Sequence brace garble: {x] -> {xₙ}
+  s = s.replace(/\{x\]/g, '{xₙ}');
+  s = s.replace(/\{x\}/g, '{xₙ}');
+
+  // 2. Quantifier V before math variable: "V n," / "(V n > N)" / "V ε >"
+  s = s.replace(/(^|[(:\s])V(?=\s+[a-zε]\s*[,><])/g, '$1∀');
+
+  // 3. Epsilon garbles (&, €, 2g, < 8 before arrow) in math-operator context
+  s = s.replace(/([<>≤≥=+\-]\s*)[&€](?=\s|$|\/|\)|,)/g, '$1ε');
+  s = s.replace(/(^|\s)[&€](?=\s*[<>≤≥=+\-/])/g, '$1ε');
+  s = s.replace(/<\s*2g\b/g, '< 2ε');
+  s = s.replace(/(<\s*)8(\s*(?:→|⟹|⇒|⇔))/g, '$1ε$2');
+
+  // 4. Absolute-value pipe + subscripted sequence terms: Ixn, IXn, 1xn, [Xn, Xml, xml, al, la
+  s = s.replace(/(^|[\s:(+≤≥=<>])[I1[][Xx]n\b/g, '$1|xₙ');
+  s = s.replace(/(^|[\s:(+≤≥=<>])[I1[][Xx]m\b/g, '$1|xₘ');
+  s = s.replace(/(^|[\s:(+≤≥=<>])[I1[][Xx]nk\b/g, '$1|xₙₖ');
+  s = s.replace(/(^|[\s:(+≤≥=<>])[I1]n\b(?=\s*-\s*[Xx]nk)/g, '$1|xₙ');
+  s = s.replace(/\b[Xx]ml\b/g, 'xₘ|');
+  s = s.replace(/\b[Xx]nl\b/g, 'xₙ|');
+  s = s.replace(/\bal\b(?=\s*(?:[<>≤≥=+]|$))/g, 'a|');
+  s = s.replace(/\bla\b(?=\s*-)/g, '|a');
+  s = s.replace(/\b[Xx]nk\b/g, 'xₙₖ');
+  s = s.replace(/\b[Xx]n\b/g, 'xₙ');
+  s = s.replace(/\b[Xx]m\b/g, 'xₘ');
+  s = s.replace(/\bnk\b(?=\s*[><=])/g, 'nₖ');
+  s = s.replace(/\bLim\b(?=\s+x)/g, 'lim');
+
+  // 5. Clean spacing inside absolute value bars and missing closing pipes
+  s = s.replace(/\|\s+\(/g, '|(');
+  s = s.replace(/\)\s+\|/g, ')|');
+  s = s.replace(/(\|[a-z][ₙₘₖₐ-ₓ]*(?:\s*-\s*[a-z][ₙₘₖₐ-ₓ]*)+)(\s*[<>≤≥=+])/g, '$1|$2');
+
+  // 6. Trailing checkmark garbled as 'v': "holds v" / "= a v"
+  s = s.replace(/(holds|=\s*a)\s+v$/i, '$1 ✓');
+
+  // 7. Clean spacing around arrows when smashed together (e.g. "B→A:")
+  s = s.replace(/([A-Z])\s*→\s*([A-Z])/g, '$1 ⟹ $2');
+
+  return s.replace(/\s{2,}/g, ' ').trim();
 }
 
 /**
@@ -686,12 +754,14 @@ function classifyByTopologyAndTemplates(
     if (g.subComponents === 3 && aspect >= 0.85 && relH <= 0.65 && g.hPeaksMid === 3) {
       return '≡';
     }
-    // Tall vertical pipe '|' (thin, single vertical stroke extending below baseline)
+    // Tall vertical pipe '|' (thin, single vertical stroke)
     if (
       g.subComponents === 1 &&
       aspect <= 0.24 &&
-      relH >= 0.92 &&
-      g.y1 > baseline + capH * 0.07
+      relH >= 0.9 &&
+      g.hPeaksMid === 1 &&
+      g.vStemsMid === 1 &&
+      g.y1 >= baseline + capH * 0.03
     ) {
       return '|';
     }
@@ -713,19 +783,27 @@ function classifyByTopologyAndTemplates(
       if (leftBars >= 2) return '⟹';
       return '→';
     }
-    // Parentheses '(' and ')'
-    if (g.subComponents === 1 && aspect >= 0.2 && aspect <= 0.52 && relH >= 0.88 && g.holes === 0) {
+    // Parentheses '(' and ')' — exclude curly braces '{' and '}' which protrude sharply at exact mid-Y
+    if (g.subComponents === 1 && aspect >= 0.2 && aspect <= 0.46 && relH >= 0.88 && g.holes === 0) {
       // Compute mean X in middle third vs top/bottom thirds
       let midSumX = 0;
       let midCnt = 0;
       let endSumX = 0;
       let endCnt = 0;
+      let centerExtremeX = 0;
+      let centerCnt = 0;
       const t1 = g.y0 + Math.floor(g.h * 0.3);
       const t2 = g.y0 + Math.floor(g.h * 0.7);
+      const c1 = g.y0 + Math.floor(g.h * 0.44);
+      const c2 = g.y0 + Math.floor(g.h * 0.56);
       for (let y = g.y0; y <= g.y1; y += 1) {
         const row = y * srcW;
         for (let x = g.x0; x <= g.x1; x += 1) {
           if (!bin[row + x]) continue;
+          if (y >= c1 && y <= c2) {
+            centerExtremeX += x;
+            centerCnt += 1;
+          }
           if (y >= t1 && y <= t2) {
             midSumX += x;
             midCnt += 1;
@@ -736,9 +814,16 @@ function classifyByTopologyAndTemplates(
         }
       }
       if (midCnt > 0 && endCnt > 0) {
-        const diff = midSumX / midCnt - endSumX / endCnt;
-        if (diff < -g.w * 0.15) return '(';
-        if (diff > g.w * 0.15) return ')';
+        const midAvg = midSumX / midCnt;
+        const endAvg = endSumX / endCnt;
+        const diff = midAvg - endAvg;
+        const centerAvg = centerCnt > 0 ? centerExtremeX / centerCnt : midAvg;
+        // Curly braces have a sharp central cusp that pulls centerAvg far past midAvg
+        const isBraceCusp = Math.abs(centerAvg - midAvg) > g.w * 0.14;
+        if (!isBraceCusp) {
+          if (diff < -g.w * 0.15) return '(';
+          if (diff > g.w * 0.15) return ')';
+        }
       }
     }
   }
@@ -848,12 +933,36 @@ function classifyByTopologyAndTemplates(
       // Penalize aspect mismatch smoothly
       score -= (aspectRatio - 1) * 0.12;
 
-      // Contextual height priors when not subscript
+      // Contextual height & vertical-zone priors when not subscript
       if (!isSubscript) {
-        const isLower = /^[a-zαβγδεζηθικλμνξπρστυφχψω]$/.test(tpl.char) && !/[bdfhklt]/.test(tpl.char);
-        const isUpper = /^[A-Z0-9∀∃∑∏∫]$/.test(tpl.char);
-        if (isLower && relH > 0.82) score -= 0.14;
+        const isDescender = /^[gjpqy]$/.test(tpl.char);
+        const isAscender = /^[bdfhklt]$/.test(tpl.char);
+        const isXHeightLower =
+          /^[a-zαβγδεζηθικλμνξπρστυφχψω]$/.test(tpl.char) && !isAscender && !isDescender;
+        const isUpper = /^[A-Z0-9∀∃∑∏∫ΓΔΘΛΞΠΣΦΨΩ]$/.test(tpl.char);
+        const hasVisualDescender = g.y1 > baseline + capH * 0.14;
+        const startsBelowCap = g.y0 > capTop + capH * 0.15;
+
+        if (isXHeightLower && relH > 0.82) score -= 0.14;
         if (isUpper && relH < 0.72) score -= 0.14;
+        // Descender letters (p, q, g, j, y) sit well below baseline and start at x-height
+        if (hasVisualDescender && startsBelowCap) {
+          if (isDescender) score += 0.14;
+          if (isUpper) score -= 0.18;
+        } else if (!hasVisualDescender && isDescender) {
+          score -= 0.1;
+        }
+        // X-height letters (e.g. 'x' vs 'X', 'c' vs 'C', 'n', 'm') start visibly below capTop
+        if (startsBelowCap && !isAscender) {
+          if (isUpper) score -= 0.12;
+          if (isXHeightLower) score += 0.06;
+        } else if (!startsBelowCap && !hasVisualDescender && isXHeightLower) {
+          score -= 0.08;
+        }
+        // Prefer Latin 'x', 'n', 'o', 'v', 'k' over visually identical Greek confusables ('χ', 'ν', 'ο', 'υ', 'κ')
+        if (/^[χκνουιρ]$/.test(tpl.char)) {
+          score -= 0.05;
+        }
         // 'm' vs 'n' vertical stem disambiguation
         if (tpl.char === 'm' && g.vStemsMid === 3) score += 0.08;
         if (tpl.char === 'n' && g.vStemsMid === 2) score += 0.06;
@@ -898,22 +1007,25 @@ export function recognizeMathLineFromImageData(
 ): string {
   if (width < 8 || height < 8) return '';
 
-  // Estimate border background RGB
-  let bgR = 0;
-  let bgG = 0;
-  let bgB = 0;
-  let bgN = 0;
-  for (let x = 0; x < width; x += Math.max(1, Math.floor(width / 24))) {
+  // Estimate border background RGB using median (robust on dark cards & tinted panels)
+  const bgRs: number[] = [];
+  const bgGs: number[] = [];
+  const bgBs: number[] = [];
+  const stepX = Math.max(1, Math.floor(width / 24));
+  for (let x = 0; x < width; x += stepX) {
     const t = x * 4;
     const b = ((height - 1) * width + x) * 4;
-    bgR += data[t] + data[b];
-    bgG += data[t + 1] + data[b + 1];
-    bgB += data[t + 2] + data[b + 2];
-    bgN += 2;
+    bgRs.push(data[t], data[b]);
+    bgGs.push(data[t + 1], data[b + 1]);
+    bgBs.push(data[t + 2], data[b + 2]);
   }
-  bgR /= Math.max(1, bgN);
-  bgG /= Math.max(1, bgN);
-  bgB /= Math.max(1, bgN);
+  bgRs.sort((a, b) => a - b);
+  bgGs.sort((a, b) => a - b);
+  bgBs.sort((a, b) => a - b);
+  const bgMid = Math.floor(bgRs.length / 2);
+  const bgR = bgRs[bgMid] ?? 255;
+  const bgG = bgGs[bgMid] ?? 255;
+  const bgB = bgBs[bgMid] ?? 255;
 
   const dists = new Float32Array(width * height);
   let maxDist = 0;
@@ -1052,15 +1164,17 @@ export function recognizeMathLineFromImageData(
     const g = glyphs[i];
     const gap = prevGlyph ? g.x0 - prevGlyph.x1 : 0;
 
-    // Detect subscript tier: small glyph sitting low (below baseline) after a variable or ongoing subscript
+    // Detect subscript tier: small glyph sitting low (below baseline) after a variable or ongoing subscript.
+    // Descender subscripts (e.g. 'p' in xₙ₊ₚ) extend lower so allow up to 0.78*capH while in a subscript run.
     const canStartSub =
       prevGlyph !== null &&
-      gap < capH * 0.32 &&
+      gap < capH * (inSubscriptRun ? 0.36 : 0.32) &&
       (/[A-Za-zα-ωΑ-Ω)]/.test(prevChar) || inSubscriptRun);
+    const maxSubH = inSubscriptRun ? capH * 0.78 : capH * 0.65;
     const isSubPos =
-      g.h < capH * 0.62 &&
+      g.h < maxSubH &&
       g.y1 > baseline + capH * 0.05 &&
-      g.y0 > xTop + capH * 0.08;
+      g.y0 > xTop + capH * 0.06;
     const isSubscript = canStartSub && isSubPos;
 
     // Detect superscript tier
@@ -1122,8 +1236,8 @@ export function recognizeMathLineFromImageData(
         finalChar === ')' ||
         prevChar === '(' ||
         (prevChar === 'N' && finalChar === '(') ||
-        (prevChar === '|' && /[A-Za-z0-9]/.test(finalChar)) ||
-        (finalChar === '|' && /[A-Za-z0-9₀-₉ₐ-ₓ]/.test(prevChar));
+        (prevChar === '|' && /[A-Za-z0-9α-ωΑ-Ω]/.test(finalChar)) ||
+        (finalChar === '|' && /[A-Za-z0-9\u2070-\u209F\u1D62-\u1D6A]/.test(prevChar));
       if (!tightPair && gap > capH * 0.28) {
         out += ' ';
       }
@@ -1208,11 +1322,27 @@ export async function enhanceOcrBoxesWithCanvas(
   // 1. Repair existing OS OCR boxes that garbled a mathematical expression
   for (let i = 0; i < result.length; i += 1) {
     const box = result[i];
-    if (isGarbledMathOcrText(box.text)) {
+    if (!isGarbledMathOcrText(box.text)) continue;
+
+    const proseCount = countRealProseWords(box.text.trim());
+    const hasSevereQuantifierGarble =
+      /\b[VE]\s*[A-Za-z0-9ε&€]\s*[<>]/.test(box.text) ||
+      /\bN\s*\(\s*[E3ε&€]\s*\)/.test(box.text);
+    if (proseCount >= 1 || !hasSevereQuantifierGarble) {
+      // Mixed prose + math or already-readable algebraic line: preserve clean tokens and repair math garbles
+      result[i] = { ...box, text: repairMixedMathOcrText(box.text) };
+    } else {
+      // Pure standalone formula line: run pixel-level math glyph recognizer, with plausibility guard
       const mathText = recognizeMathLineFromCanvas(canvas, box);
-      if (mathText.length >= 3 && !mathText.includes('???')) {
-        result[i] = { ...box, text: mathText };
-      }
+      const weirdCount = (mathText.match(/[¬∥⊂⊃∨∧∠∉±÷ℕℝℤℚℂ]/g) ?? []).length;
+      const plausible =
+        mathText.length >= 3 &&
+        !mathText.includes('???') &&
+        weirdCount <= Math.max(1, Math.floor(mathText.length * 0.12));
+      result[i] = {
+        ...box,
+        text: plausible ? mathText : repairMixedMathOcrText(box.text),
+      };
     }
   }
 

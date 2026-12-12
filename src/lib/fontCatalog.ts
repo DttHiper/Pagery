@@ -67,7 +67,7 @@ export const FONT_CATALOG: ReadonlyArray<FontDefinition> = [
       bold: 'catalog/inter-bold.ttf',
       italic: 'catalog/inter-italic.ttf',
     },
-    aliases: ['inter', 'helvetica', 'arial', 'sfpro', 'sf pro', 'segoe', 'system-ui'],
+    aliases: ['inter', 'helvetica', 'helvetica neue', 'arial', 'sf pro', 'sfpro', 'segoe ui', 'segoe', 'system-ui', 'geist', 'switzer', 'satoshi', 'neue haas'],
   },
   {
     id: 'roboto',
@@ -80,7 +80,7 @@ export const FONT_CATALOG: ReadonlyArray<FontDefinition> = [
       bold: 'catalog/roboto-bold.ttf',
       italic: 'catalog/roboto-italic.ttf',
     },
-    aliases: ['roboto', 'calibri', 'carlito', 'liberation sans'],
+    aliases: ['roboto', 'calibri', 'carlito', 'liberation sans', 'dejavu sans', 'tahoma'],
   },
   {
     id: 'open-sans',
@@ -93,7 +93,7 @@ export const FONT_CATALOG: ReadonlyArray<FontDefinition> = [
       bold: 'catalog/open-sans-bold.ttf',
       italic: 'catalog/open-sans-italic.ttf',
     },
-    aliases: ['opensans', 'open sans', 'myriad', 'frutiger', 'verdana'],
+    aliases: ['opensans', 'open sans', 'myriad', 'myriad pro', 'frutiger', 'verdana', 'pt sans', 'source sans', 'nunito'],
   },
   {
     id: 'dm-sans',
@@ -106,7 +106,7 @@ export const FONT_CATALOG: ReadonlyArray<FontDefinition> = [
       bold: 'catalog/dm-sans-bold.ttf',
       italic: 'catalog/dm-sans-italic.ttf',
     },
-    aliases: ['dmsans', 'dm sans', 'product sans', 'google sans'],
+    aliases: ['dmsans', 'dm sans', 'product sans', 'google sans', 'work sans', 'epilogue', 'sora'],
   },
   {
     id: 'plus-jakarta-sans',
@@ -132,7 +132,7 @@ export const FONT_CATALOG: ReadonlyArray<FontDefinition> = [
       bold: 'catalog/montserrat-bold.ttf',
       italic: 'catalog/montserrat-italic.ttf',
     },
-    aliases: ['montserrat', 'gotham', 'proxima', 'avenir next'],
+    aliases: ['montserrat', 'gotham', 'proxima nova', 'proxima', 'avenir next', 'metropolis', 'figtree', 'urbanist'],
   },
   {
     id: 'poppins',
@@ -145,7 +145,7 @@ export const FONT_CATALOG: ReadonlyArray<FontDefinition> = [
       bold: 'catalog/poppins-bold.ttf',
       italic: 'catalog/poppins-italic.ttf',
     },
-    aliases: ['poppins', 'circular', 'century gothic'],
+    aliases: ['poppins', 'circular', 'century gothic', 'avant garde', 'quicksand', 'mulish'],
   },
   {
     id: 'lato',
@@ -158,7 +158,7 @@ export const FONT_CATALOG: ReadonlyArray<FontDefinition> = [
       bold: 'catalog/lato-bold.ttf',
       italic: 'catalog/lato-italic.ttf',
     },
-    aliases: ['lato', 'gill sans', 'trebuchet'],
+    aliases: ['lato', 'gill sans', 'trebuchet', 'trebuchet ms', 'karla', 'barlow', 'rubik'],
   },
   {
     id: 'ibm-plex-sans',
@@ -171,7 +171,7 @@ export const FONT_CATALOG: ReadonlyArray<FontDefinition> = [
       bold: 'catalog/ibm-plex-sans-bold.ttf',
       italic: 'catalog/ibm-plex-sans-italic.ttf',
     },
-    aliases: ['ibmplexsans', 'ibm plex sans', 'plex sans', 'din', 'ff din'],
+    aliases: ['ibmplexsans', 'ibm plex sans', 'plex sans', 'ff din', 'din pro', 'din next', 'public sans', 'heebo'],
   },
 
   // ── Serif (10) ────────────────────────────────────────────────────
@@ -200,7 +200,7 @@ export const FONT_CATALOG: ReadonlyArray<FontDefinition> = [
       bold: 'catalog/merriweather-bold.ttf',
       italic: 'catalog/merriweather-italic.ttf',
     },
-    aliases: ['merriweather', 'charter', 'bookman'],
+    aliases: ['merriweather', 'charter', 'bookman', 'bookman old style', 'arvo', 'roboto slab'],
   },
   {
     id: 'lora',
@@ -213,7 +213,7 @@ export const FONT_CATALOG: ReadonlyArray<FontDefinition> = [
       bold: 'catalog/lora-bold.ttf',
       italic: 'catalog/lora-italic.ttf',
     },
-    aliases: ['lora', 'georgia', 'cambria'],
+    aliases: ['lora', 'georgia', 'cambria', 'gelasio', 'domine'],
   },
   {
     id: 'pt-serif',
@@ -252,7 +252,7 @@ export const FONT_CATALOG: ReadonlyArray<FontDefinition> = [
       bold: 'catalog/eb-garamond-bold.ttf',
       italic: 'catalog/eb-garamond-italic.ttf',
     },
-    aliases: ['garamond', 'ebgaramond', 'caslon', 'sabon'],
+    aliases: ['garamond', 'ebgaramond', 'eb garamond', 'adobe garamond', 'caslon', 'sabon', 'hoefler'],
   },
   {
     id: 'crimson-pro',
@@ -265,7 +265,7 @@ export const FONT_CATALOG: ReadonlyArray<FontDefinition> = [
       bold: 'catalog/crimson-pro-bold.ttf',
       italic: 'catalog/crimson-pro-italic.ttf',
     },
-    aliases: ['crimson', 'minion', 'palatino', 'book antiqua'],
+    aliases: ['crimson', 'crimson pro', 'crimson text', 'minion', 'minion pro', 'palatino', 'palatino linotype', 'book antiqua', 'urw palladio'],
   },
   {
     id: 'source-serif-4',
@@ -304,7 +304,7 @@ export const FONT_CATALOG: ReadonlyArray<FontDefinition> = [
       bold: 'catalog/bitter-bold.ttf',
       italic: 'catalog/bitter-italic.ttf',
     },
-    aliases: ['bitter', 'rockwell', 'clarendon', 'slab'],
+    aliases: ['bitter', 'rockwell', 'clarendon', 'slab', 'zilla slab', 'museo slab', 'aleo'],
   },
 
   // ── Math & Academic (10) ──────────────────────────────────────────
@@ -606,7 +606,7 @@ export const FONT_CATALOG: ReadonlyArray<FontDefinition> = [
       bold: 'catalog/playfair-display-bold.ttf',
       italic: 'catalog/playfair-display-italic.ttf',
     },
-    aliases: ['playfair'],
+    aliases: ['playfair', 'playfair display', 'abril', 'prata', 'yeseva', 'dm serif', 'dm serif display'],
   },
   {
     id: 'oswald',
@@ -618,7 +618,7 @@ export const FONT_CATALOG: ReadonlyArray<FontDefinition> = [
       regular: 'catalog/oswald-regular.ttf',
       bold: 'catalog/oswald-bold.ttf',
     },
-    aliases: ['oswald', 'impact', 'condensed', 'din condensed', 'franklin gothic'],
+    aliases: ['oswald', 'impact', 'din condensed', 'franklin gothic', 'anton', 'barlow condensed', 'roboto condensed'],
   },
   {
     id: 'raleway',
@@ -655,7 +655,7 @@ export const FONT_CATALOG: ReadonlyArray<FontDefinition> = [
       regular: 'catalog/outfit-regular.ttf',
       bold: 'catalog/outfit-bold.ttf',
     },
-    aliases: ['outfit', 'futura', 'avenir'],
+    aliases: ['outfit', 'futura', 'avenir', 'jost', 'league spartan'],
   },
   {
     id: 'manrope',
@@ -679,7 +679,7 @@ export const FONT_CATALOG: ReadonlyArray<FontDefinition> = [
       regular: 'catalog/cinzel-regular.ttf',
       bold: 'catalog/cinzel-bold.ttf',
     },
-    aliases: ['cinzel', 'trajan'],
+    aliases: ['cinzel', 'cinzel decorative', 'trajan', 'trajan pro', 'felix titling', 'marcellus', 'forum'],
   },
   {
     id: 'bebas-neue',
@@ -753,7 +753,7 @@ export const FONT_CATALOG: ReadonlyArray<FontDefinition> = [
     files: {
       regular: 'catalog/great-vibes-regular.ttf',
     },
-    aliases: ['greatvibes', 'great vibes', 'snell', 'script'],
+    aliases: ['greatvibes', 'great vibes', 'snell', 'snell roundhand', 'alex brush', 'allura', 'edwardian'],
   },
   {
     id: 'pacifico',
@@ -775,7 +775,7 @@ export const FONT_CATALOG: ReadonlyArray<FontDefinition> = [
     files: {
       regular: 'catalog/patrick-hand-regular.ttf',
     },
-    aliases: ['patrickhand', 'patrick hand', 'comic'],
+    aliases: ['patrickhand', 'patrick hand', 'comic sans', 'comic', 'chalkboard', 'marker felt'],
   },
   {
     id: 'kalam',
